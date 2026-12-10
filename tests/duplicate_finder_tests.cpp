@@ -11,19 +11,18 @@ using email_cleaner::DuplicateFinder;
 namespace {
 
 bool containsMessage(const std::vector<email_cleaner::CleanupAction>& actions, const std::string& identifier) {
-  return std::any_of(actions.begin(), actions.end(), [&](const auto& action) {
-    return action.message.identifier == identifier;
-  });
+  return std::any_of(actions.begin(), actions.end(),
+                     [&](const auto& action) { return action.message.identifier == identifier; });
 }
 
 }  // namespace
 
-TEST(DuplicateFinderTests, KeepsMasterCopyWhenSameMessageIdentifierInSeveralAccounts) {
-  const DuplicateFinder finder("master", std::chrono::minutes(10));
+TEST(DuplicateFinderTests, KeepsMasterCopyOfSameContentInSeveralAccounts) {
+  const DuplicateFinder finder("master", nullptr);
   const auto actions = finder.findDuplicates({
-    makeMessage("a", "other", "2026-01-01T10:00:00Z", "Hi", "Body", "<id-1@example.com>"),
-    makeMessage("b", "master", "2026-01-01T10:00:05Z", "Hi", "Body", "<id-1@example.com>"),
-    makeMessage("c", "third", "2026-01-01T10:00:09Z", "Hi", "Body", "<id-1@example.com>"),
+    makeMessage("a", "other", "2026-01-01T10:00:00Z"),
+    makeMessage("b", "master", "2026-01-01T10:00:05Z"),
+    makeMessage("c", "third", "2026-01-01T10:00:09Z"),
   });
   ASSERT_EQ(actions.size(), 2u);
   EXPECT_TRUE(containsMessage(actions, "a"));
@@ -31,22 +30,21 @@ TEST(DuplicateFinderTests, KeepsMasterCopyWhenSameMessageIdentifierInSeveralAcco
   for (const auto& action : actions) {
     EXPECT_EQ(action.reason, CleanupReason::Duplicate);
     EXPECT_EQ(action.keptMessageIdentifier, "b");
-    EXPECT_EQ(action.keptMessageAccountName, "master");
   }
 }
 
-TEST(DuplicateFinderTests, MessageIdentifierMatchIgnoresTimeWindow) {
-  const DuplicateFinder finder("master", std::chrono::minutes(10));
+TEST(DuplicateFinderTests, MatchesOnContentOnlyIgnoringSenderAndTime) {
+  const DuplicateFinder finder("master", nullptr);
   const auto actions = finder.findDuplicates({
-    makeMessage("a", "master", "2026-01-01T10:00:00Z", "Hi", "Body", "<id-1@example.com>"),
-    makeMessage("b", "other", "2026-01-03T10:00:00Z", "Hi", "Body", "<id-1@example.com>"),
+    makeMessage("first", "master", "2026-01-01T10:00:00Z", "Hi", "Body", "alice@example.com"),
+    makeMessage("second", "other", "2026-03-01T10:00:00Z", "Hi", "Body", "bob@example.com"),
   });
   ASSERT_EQ(actions.size(), 1u);
-  EXPECT_EQ(actions.front().message.identifier, "b");
+  EXPECT_EQ(actions.front().message.identifier, "second");
 }
 
 TEST(DuplicateFinderTests, KeepsOldestWhenNoCopyIsInMaster) {
-  const DuplicateFinder finder("master", std::chrono::minutes(10));
+  const DuplicateFinder finder("master", nullptr);
   const auto actions = finder.findDuplicates({
     makeMessage("later", "one", "2026-01-01T10:05:00Z"),
     makeMessage("earliest", "two", "2026-01-01T10:00:00Z"),
@@ -56,8 +54,8 @@ TEST(DuplicateFinderTests, KeepsOldestWhenNoCopyIsInMaster) {
   EXPECT_EQ(actions.front().keptMessageIdentifier, "earliest");
 }
 
-TEST(DuplicateFinderTests, FindsDuplicatesWithinSameAccount) {
-  const DuplicateFinder finder("master", std::chrono::minutes(10));
+TEST(DuplicateFinderTests, FindsDuplicatesWithinMasterAccount) {
+  const DuplicateFinder finder("master", nullptr);
   const auto actions = finder.findDuplicates({
     makeMessage("first", "master", "2026-01-01T10:00:00Z"),
     makeMessage("second", "master", "2026-01-01T10:01:00Z"),
@@ -67,7 +65,7 @@ TEST(DuplicateFinderTests, FindsDuplicatesWithinSameAccount) {
 }
 
 TEST(DuplicateFinderTests, ContentMatchIgnoresCaseAndWhitespace) {
-  const DuplicateFinder finder("master", std::chrono::minutes(10));
+  const DuplicateFinder finder("master", nullptr);
   const auto actions = finder.findDuplicates({
     makeMessage("first", "master", "2026-01-01T10:00:00Z", "Weekly  Update", "Hello\r\n there"),
     makeMessage("second", "other", "2026-01-01T10:01:00Z", "weekly update", "hello there"),
@@ -75,17 +73,8 @@ TEST(DuplicateFinderTests, ContentMatchIgnoresCaseAndWhitespace) {
   EXPECT_EQ(actions.size(), 1u);
 }
 
-TEST(DuplicateFinderTests, SameContentOutsideTimeWindowIsNotDuplicate) {
-  const DuplicateFinder finder("master", std::chrono::minutes(10));
-  const auto actions = finder.findDuplicates({
-    makeMessage("monday", "master", "2026-01-05T10:00:00Z"),
-    makeMessage("tuesday", "master", "2026-01-06T10:00:00Z"),
-  });
-  EXPECT_TRUE(actions.empty());
-}
-
-TEST(DuplicateFinderTests, DifferentBodiesAreNotDuplicates) {
-  const DuplicateFinder finder("master", std::chrono::minutes(10));
+TEST(DuplicateFinderTests, DifferentBodiesAreNotDuplicatesWithoutJudge) {
+  const DuplicateFinder finder("master", nullptr);
   const auto actions = finder.findDuplicates({
     makeMessage("first", "master", "2026-01-01T10:00:00Z", "Receipt", "Order 1"),
     makeMessage("second", "other", "2026-01-01T10:00:00Z", "Receipt", "Order 2"),
@@ -93,20 +82,38 @@ TEST(DuplicateFinderTests, DifferentBodiesAreNotDuplicates) {
   EXPECT_TRUE(actions.empty());
 }
 
-TEST(DuplicateFinderTests, DifferentSendersAreNotDuplicates) {
-  const DuplicateFinder finder("master", std::chrono::minutes(10));
+TEST(DuplicateFinderTests, EmptyBodiesAreNeverMatched) {
+  const DuplicateFinder finder("master", nullptr);
   const auto actions = finder.findDuplicates({
-    makeMessage("first", "master", "2026-01-01T10:00:00Z", "Hi", "Body", "", "alice@example.com"),
-    makeMessage("second", "other", "2026-01-01T10:00:00Z", "Hi", "Body", "", "bob@example.com"),
+    makeMessage("first", "master", "2026-01-01T10:00:00Z", "Hi", ""),
+    makeMessage("second", "other", "2026-01-01T10:00:00Z", "Hi", ""),
   });
   EXPECT_TRUE(actions.empty());
 }
 
-TEST(DuplicateFinderTests, EmptyMessagesAreNotMatchedByContent) {
-  const DuplicateFinder finder("master", std::chrono::minutes(10));
+TEST(DuplicateFinderTests, JudgeComparesSameSubjectVariantsAndCanMergeThem) {
+  FakeContentJudge judge;
+  judge.groupsToReturn = {{0, 1}};
+  const DuplicateFinder finder("master", &judge);
   const auto actions = finder.findDuplicates({
-    makeMessage("first", "master", "2026-01-01T10:00:00Z", "", ""),
-    makeMessage("second", "other", "2026-01-01T10:00:00Z", "", ""),
+    makeMessage("first", "master", "2026-01-01T10:00:00Z", "Sale", "Body link=1"),
+    makeMessage("second", "other", "2026-01-01T10:00:00Z", "Sale", "Body link=2"),
+    makeMessage("third", "other", "2026-01-01T10:00:00Z", "Sale", "Body link=2"),
+    makeMessage("unrelated", "other", "2026-01-01T10:00:00Z", "Other subject", "Body"),
   });
-  EXPECT_TRUE(actions.empty());
+  ASSERT_EQ(judge.groupRequests.size(), 1u);
+  EXPECT_EQ(judge.groupRequests.front().size(), 2u);
+  EXPECT_EQ(actions.size(), 2u);
+  EXPECT_TRUE(containsMessage(actions, "second"));
+  EXPECT_TRUE(containsMessage(actions, "third"));
+}
+
+TEST(DuplicateFinderTests, JudgeIsNotAskedWhenSubjectsDiffer) {
+  FakeContentJudge judge;
+  const DuplicateFinder finder("master", &judge);
+  finder.findDuplicates({
+    makeMessage("first", "master", "2026-01-01T10:00:00Z", "One", "Body"),
+    makeMessage("second", "other", "2026-01-01T10:00:00Z", "Two", "Body"),
+  });
+  EXPECT_TRUE(judge.groupRequests.empty());
 }

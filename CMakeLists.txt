@@ -16,20 +16,33 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(nlohmann_json)
 
 find_package(CURL REQUIRED)
+if(APPLE AND NOT OPENSSL_ROOT_DIR AND EXISTS /opt/homebrew/opt/openssl@3)
+  set(OPENSSL_ROOT_DIR /opt/homebrew/opt/openssl@3)
+endif()
+find_package(OpenSSL 3 REQUIRED)
+find_package(Iconv REQUIRED)
 
 add_library(email_cleaner_core
   source/settings.cpp
   source/time_utilities.cpp
   source/text_utilities.cpp
+  source/mime_parser.cpp
+  source/imap_protocol.cpp
+  source/imap_connection.cpp
+  source/imap_mail_provider.cpp
+  source/tls_transport.cpp
+  source/http_client.cpp
+  source/microsoft_authenticator.cpp
+  source/provider_factory.cpp
+  source/gemini_content_judge.cpp
   source/duplicate_finder.cpp
   source/verification_code_detector.cpp
-  source/http_client.cpp
-  source/authenticator.cpp
-  source/graph_client.cpp
+  source/move_journal.cpp
+  source/message_mover.cpp
   source/mailbox_cleaner.cpp
 )
 target_include_directories(email_cleaner_core PUBLIC include)
-target_link_libraries(email_cleaner_core PUBLIC nlohmann_json::nlohmann_json CURL::libcurl)
+target_link_libraries(email_cleaner_core PUBLIC nlohmann_json::nlohmann_json CURL::libcurl OpenSSL::SSL Iconv::Iconv)
 target_compile_options(email_cleaner_core PRIVATE -Wall -Wextra -Wpedantic)
 
 add_executable(email-cleaner source/main.cpp)
@@ -50,6 +63,12 @@ if(EMAIL_CLEANER_BUILD_TESTS)
     tests/verification_code_detector_tests.cpp
     tests/settings_tests.cpp
     tests/time_utilities_tests.cpp
+    tests/mime_parser_tests.cpp
+    tests/imap_protocol_tests.cpp
+    tests/imap_mail_provider_tests.cpp
+    tests/move_journal_tests.cpp
+    tests/message_mover_tests.cpp
+    tests/gemini_content_judge_tests.cpp
   )
   target_link_libraries(email_cleaner_tests PRIVATE email_cleaner_core GTest::gtest_main)
   include(GoogleTest)

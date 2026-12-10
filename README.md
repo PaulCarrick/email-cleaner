@@ -1,34 +1,59 @@
 # email-cleaner
 
-A C++ command-line tool that scans several Outlook mailboxes, treats one as the master
-account, and moves duplicate emails and old verification-code emails into a
-`Duplicates` folder in each account, so you can review them and delete them yourself.
-The tool never deletes anything.
+A C++ command-line tool that scans several mailboxes, treats one as the master account, and
+moves duplicate emails and old verification-code emails into a `Duplicates` folder in the
+master account, so you can review them and delete them yourself. The tool never deletes
+anything, and every move is logged so it can be undone.
 
-## What it does
+## How it works
 
-1. Signs in to every account listed in the settings file through Microsoft Graph.
-2. Reads every folder except the excluded ones (Sent Items, Drafts, Deleted Items,
-   Junk Email, Outbox and the duplicates folder itself, by default).
-3. Finds duplicates. Two emails are duplicates when either:
-   - they have the same Internet Message-ID (the same email delivered more than once), or
-   - they have the same sender, subject and body (ignoring case and whitespace) and arrived
-     within `duplicateTimeWindowMinutes` of each other.
+1. Connects to every account in the settings file. Accounts are reached through **providers**,
+   one per vendor or platform. Today there is one: `outlook` (Outlook.com and Microsoft 365
+   over IMAP with Microsoft sign-in), which is what Outlook for Mac shows. Gmail, iCloud/Mac Mail
+   and others are added as new providers without changing the rest of the program
+   (see `include/email_cleaner/mail_provider.hpp` and `source/provider_factory.cpp`).
+2. Reads every folder, including Sent and Drafts, except the ones in `excludedFolders`
+   (Deleted Items and Junk by default). The duplicates folder and each account's deleted-items
+   folder are always skipped.
+3. Finds duplicates by **content only**: two emails are duplicates when their subject and body
+   are the same, ignoring case and whitespace. When Gemini is enabled, emails with the same subject
+   but slightly different bodies (tracking links, recipient names, footers) are sent to Gemini,
+   which decides whether they are the same email.
+4. In each group of duplicates the copy in the master account is kept. When no copy is in the
+   master account, the oldest copy is kept.
+5. Finds verification-code emails older than `verificationCodeMaximumAgeDays`. An email must
+   contain one of the `verificationPhrases`; when Gemini is enabled, Gemini must also agree that
+   it is a verification code.
+6. Moves everything it found into `duplicatesFolderName` in the master account:
+   - A message already in the master account is moved there.
+   - A message in another account is copied into the master's duplicates folder (keeping its
+     read state and received date), and the original is moved to that account's Deleted Items,
+     because a mail server cannot move a message between accounts.
+7. Writes every move to the move log (`moveLogPath`), with the account, folder and message it
+   came from.
 
-   In each group of duplicates the copy in the master account is kept. When no copy is
-   in the master account, the oldest copy is kept. All other copies, in any account,
-   including the master, are moved.
-4. Finds verification-code emails older than `verificationCodeMaximumAgeDays`, by looking
-   for the `verificationPhrases` in the subject or body.
-5. Prints every message it would move. With `--apply` it moves them to the
-   `duplicatesFolderName` folder of the account the message is in, creating the folder
-   when needed. Graph cannot move mail between accounts, so each account has its own
-   duplicates folder.
+## Undoing a run
+
+Each run prints a run identifier. To put that run's messages back where they came from:
+
+```bash
+./build/email-cleaner restore --run 2026-12-10T20:30:00Z
+```
+
+Without `--run`, every logged move that has not been restored yet is put back. A message is only
+restored if it is still where the tool left it; anything you already deleted is skipped and
+reported. For a message that came from another account, the original is moved back out of that
+account's Deleted Items and the copy in the master is moved to the master's Deleted Items.
 
 ## Building
 
-Requires CMake 3.24 or newer, a C++20 compiler and libcurl. nlohmann/json and
-GoogleTest are downloaded by CMake.
+Requires CMake 3.24 or newer, a C++20 compiler, libcurl, OpenSSL 3 and iconv. On a Mac:
+
+```bash
+brew install cmake openssl@3
+```
+
+nlohmann/json and GoogleTest are downloaded by CMake.
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -36,19 +61,38 @@ cmake --build build -j
 ctest --test-dir build
 ```
 
-## One-time setup: register the application with Microsoft
+## One-time setup
 
-The tool signs in with Microsoft's device code flow, which works for personal accounts
+### Register the application with Microsoft
+
+Outlook accounts sign in with Microsoft's device code flow, which works for personal accounts
 (Outlook.com, Hotmail, Live) and for Microsoft 365 work or school accounts.
 
-1. Go to https://entra.microsoft.com and open **App registrations**, then **New registration**.
+1. Go to https://entra.microsoft.com, open **App registrations**, then **New registration**.
 2. Name it `email-cleaner`. Under supported account types choose
    **Accounts in any organizational directory and personal Microsoft accounts**.
    Leave the redirect URI empty and register.
-3. Copy the **Application (client) ID** into `applicationClientIdentifier` in your settings.
+3. Copy the **Application (client) ID** into `microsoft.applicationClientIdentifier`.
 4. Open **Authentication** and set **Allow public client flows** to **Yes**, then save.
-5. Open **API permissions** and make sure these delegated Microsoft Graph permissions are
-   present: `User.Read`, `Mail.ReadWrite` and `offline_access`.
+5. Open **API permissions**, choose **Add a permission**, **APIs my organization uses**,
+   **Office 365 Exchange Online**, **Delegated permissions**, and add `IMAP.AccessAsUser.All`.
+
+The first run asks you to sign in to each account by visiting a Microsoft page and entering a
+code. Later runs reuse the cached sign-in. To sign in again, delete that account's file in
+`tokenCacheDirectory`.
+
+### Gemini
+
+Create an API key at https://aistudio.google.com/apikey and put it in the environment, not in
+the settings file:
+
+```bash
+export GEMINI_API_KEY=your-key
+```
+
+Set `gemini.enabled` to `false` to use exact content matching and the phrase list only.
+Email contents (subject, sender, date and up to `maximumCharactersPerMessage` characters of body)
+are sent to Google when Gemini is enabled.
 
 ## Settings
 
@@ -56,24 +100,21 @@ Copy `config/settings.example.json` to `~/.config/email-cleaner/settings.json` a
 
 | Setting | Meaning |
 | --- | --- |
-| `applicationClientIdentifier` | Client ID from the app registration. |
-| `tenant` | `common` (default) for a mix of personal and work accounts, `consumers` for personal only. |
-| `masterAccount` | The `name` of the account whose copies are kept. |
-| `accounts` | Each account's `name` (your label) and `emailAddress`. The address is checked after sign-in so mail is never moved in the wrong mailbox. |
-| `duplicatesFolderName` | Folder that receives moved mail. Default `Duplicates`. |
+| `masterAccount` | The `name` of the account whose copies are kept and that holds the duplicates folder. |
+| `accounts` | Each account's `name` (your label), `emailAddress` and `provider` (`outlook`). Optional `providerSettings` can override `host`, `port` and `scopes`. |
+| `duplicatesFolderName` | Folder in the master account that receives moved mail. Default `Duplicates`. |
+| `excludedFolders` | Folders that are not scanned, by name, path (`Archive/2019`), or special use (`\Trash`, `\Junk`, `\Sent`, `\Drafts`, `\All`). A top-level name also excludes its subfolders. |
 | `verificationCodeMaximumAgeDays` | Verification-code emails older than this are moved. Default 7. |
-| `duplicateTimeWindowMinutes` | How far apart identical emails without a matching Message-ID may arrive. Default 10. |
-| `excludedFolders` | Top-level folders that are not scanned, including their subfolders. |
-| `verificationPhrases` | Phrases that mark an email as a verification code. |
+| `verificationPhrases` | Phrases that mark an email as a possible verification code. |
+| `gemini` | `enabled`, `model`, `apiKeyEnvironmentVariable` and `maximumCharactersPerMessage`. |
+| `microsoft` | `applicationClientIdentifier` from the app registration and `tenant` (`common`). |
+| `moveLogPath` | The move log used by `restore`. |
 | `tokenCacheDirectory` | Where sign-in refresh tokens are stored (owner-only permissions). |
 
 ## Running
 
 ```bash
-./build/email-cleaner            # dry run: report only
-./build/email-cleaner --apply    # move the reported messages
+./build/email-cleaner                       # clean, using ~/.config/email-cleaner/settings.json
+./build/email-cleaner --settings my.json    # clean with another settings file
+./build/email-cleaner restore --run ID      # undo one run
 ```
-
-The first run asks you to sign in to each account by visiting a Microsoft URL and
-entering a code. Later runs reuse the cached sign-in. To sign in again, delete that
-account's file in the token cache directory.

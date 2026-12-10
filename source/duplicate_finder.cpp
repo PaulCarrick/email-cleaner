@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <map>
 #include <numeric>
+#include <set>
 #include <tuple>
 #include <utility>
 
@@ -11,6 +12,9 @@
 namespace email_cleaner {
 
 namespace {
+
+// Most emails Gemini compares in one request.
+constexpr std::size_t maximumVariantsPerRequest = 12;
 
 // Union-find over message indexes, used to merge the groups found by each matching rule.
 class DisjointSets {
@@ -36,19 +40,17 @@ private:
 };
 
 std::uint64_t computeContentKey(const EmailMessage& message) {
-  const std::string combined = toLowerCase(message.senderAddress) + '\n' + normalizeWhitespace(message.subject) +
-                               '\n' + normalizeWhitespace(message.bodyText);
-  return computeStableHash(combined);
+  return computeStableHash(normalizeWhitespace(message.subject) + '\n' + normalizeWhitespace(message.bodyText));
 }
 
 bool hasComparableContent(const EmailMessage& message) {
-  return !normalizeWhitespace(message.subject).empty() || !normalizeWhitespace(message.bodyText).empty();
+  return !normalizeWhitespace(message.bodyText).empty();
 }
 
 }  // namespace
 
-DuplicateFinder::DuplicateFinder(std::string masterAccountName, std::chrono::minutes timeWindow)
-  : masterAccountName(std::move(masterAccountName)), timeWindow(timeWindow) {}
+DuplicateFinder::DuplicateFinder(std::string masterAccountName, ContentJudge* contentJudge)
+  : masterAccountName(std::move(masterAccountName)), contentJudge(contentJudge) {}
 
 bool DuplicateFinder::isPreferredKeeper(const EmailMessage& candidate, const EmailMessage& current) const {
   const bool candidateInMaster = candidate.accountName == masterAccountName;
@@ -57,44 +59,51 @@ bool DuplicateFinder::isPreferredKeeper(const EmailMessage& candidate, const Ema
     return candidateInMaster;
   }
   // Oldest copy wins; ties are broken deterministically so repeated runs agree.
-  return std::tie(candidate.receivedTime, candidate.accountName, candidate.identifier) <
-         std::tie(current.receivedTime, current.accountName, current.identifier);
+  return std::tie(candidate.receivedTime, candidate.accountName, candidate.folderPath, candidate.identifier) <
+         std::tie(current.receivedTime, current.accountName, current.folderPath, current.identifier);
 }
 
 std::vector<CleanupAction> DuplicateFinder::findDuplicates(const std::vector<EmailMessage>& messages) const {
   DisjointSets groups(messages.size());
 
-  // Rule 1: identical Internet Message-ID means the same email was delivered more than once.
-  std::map<std::string, std::size_t> firstIndexByMessageIdentifier;
-  for (std::size_t index = 0; index < messages.size(); ++index) {
-    const auto& messageIdentifier = messages[index].internetMessageIdentifier;
-    if (messageIdentifier.empty()) {
-      continue;
-    }
-    const auto [iterator, inserted] = firstIndexByMessageIdentifier.emplace(messageIdentifier, index);
-    if (!inserted) {
-      groups.join(index, iterator->second);
-    }
-  }
-
-  // Rule 2: same sender, subject and body received within the time window of the first copy.
+  // Rule 1: identical contents (subject and body, ignoring case and whitespace).
   std::map<std::uint64_t, std::vector<std::size_t>> indexesByContentKey;
   for (std::size_t index = 0; index < messages.size(); ++index) {
     if (hasComparableContent(messages[index])) {
       indexesByContentKey[computeContentKey(messages[index])].push_back(index);
     }
   }
-  for (auto& [contentKey, indexes] : indexesByContentKey) {
-    std::sort(indexes.begin(), indexes.end(), [&](std::size_t first, std::size_t second) {
-      return messages[first].receivedTime < messages[second].receivedTime;
-    });
-    std::size_t clusterStart = 0;
+  for (const auto& [contentKey, indexes] : indexesByContentKey) {
     for (std::size_t position = 1; position < indexes.size(); ++position) {
-      const auto elapsed = messages[indexes[position]].receivedTime - messages[indexes[clusterStart]].receivedTime;
-      if (elapsed <= timeWindow) {
-        groups.join(indexes[position], indexes[clusterStart]);
-      } else {
-        clusterStart = position;
+      groups.join(indexes[position], indexes.front());
+    }
+  }
+
+  // Rule 2: emails with the same subject but slightly different bodies (tracking links, names)
+  // are compared by the judge. One representative of each distinct content is sent.
+  if (contentJudge != nullptr) {
+    std::map<std::string, std::vector<std::size_t>> representativesBySubject;
+    for (const auto& [contentKey, indexes] : indexesByContentKey) {
+      const std::string subject = normalizeWhitespace(messages[indexes.front()].subject);
+      if (!subject.empty()) {
+        representativesBySubject[subject].push_back(indexes.front());
+      }
+    }
+    for (const auto& [subject, representatives] : representativesBySubject) {
+      for (std::size_t begin = 0; begin + 1 < representatives.size(); begin += maximumVariantsPerRequest) {
+        const std::size_t end = std::min(begin + maximumVariantsPerRequest, representatives.size());
+        std::vector<EmailMessage> variants;
+        for (std::size_t position = begin; position < end; ++position) {
+          variants.push_back(messages[representatives[position]]);
+        }
+        if (variants.size() < 2) {
+          continue;
+        }
+        for (const auto& sameGroup : contentJudge->groupSameContent(variants)) {
+          for (std::size_t position = 1; position < sameGroup.size(); ++position) {
+            groups.join(representatives[begin + sameGroup[position]], representatives[begin + sameGroup.front()]);
+          }
+        }
       }
     }
   }
@@ -116,15 +125,10 @@ std::vector<CleanupAction> DuplicateFinder::findDuplicates(const std::vector<Ema
       }
     }
     for (const std::size_t memberIndex : members) {
-      if (memberIndex == keeperIndex) {
-        continue;
+      if (memberIndex != keeperIndex) {
+        actions.push_back(CleanupAction{messages[memberIndex], CleanupReason::Duplicate,
+                                        messages[keeperIndex].accountName, messages[keeperIndex].identifier});
       }
-      actions.push_back(CleanupAction{
-        messages[memberIndex],
-        CleanupReason::Duplicate,
-        messages[keeperIndex].accountName,
-        messages[keeperIndex].identifier,
-      });
     }
   }
   return actions;

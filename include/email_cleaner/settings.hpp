@@ -4,24 +4,44 @@
 #include <string>
 #include <vector>
 
+#include <nlohmann/json.hpp>
+
 namespace email_cleaner {
 
 struct AccountSettings {
   std::string name;
   std::string emailAddress;
+  // Which vendor or platform provider reaches this account, such as "microsoft-graph".
+  std::string provider;
+  // Provider-specific options, passed through to the provider unchanged.
+  nlohmann::json providerSettings = nlohmann::json::object();
+};
+
+struct MicrosoftSettings {
+  std::string applicationClientIdentifier;
+  std::string tenant = "common";
+};
+
+struct GeminiSettings {
+  bool enabled = false;
+  std::string model = "gemini-flash-latest";
+  std::string apiKeyEnvironmentVariable = "GEMINI_API_KEY";
+  int maximumCharactersPerMessage = 4000;
 };
 
 struct Settings {
-  std::string applicationClientIdentifier;
-  std::string tenant = "common";
   std::string masterAccount;
   std::vector<AccountSettings> accounts;
   std::string duplicatesFolderName = "Duplicates";
-  int verificationCodeMaximumAgeDays = 7;
-  int duplicateTimeWindowMinutes = 10;
   std::vector<std::string> excludedFolders;
+  int verificationCodeMaximumAgeDays = 7;
   std::vector<std::string> verificationPhrases;
+  GeminiSettings gemini;
+  MicrosoftSettings microsoft;
+  std::filesystem::path moveLogPath;
   std::filesystem::path tokenCacheDirectory;
+
+  const AccountSettings& findAccount(const std::string& accountName) const;
 };
 
 // Reads and validates settings from a JSON file. Throws std::runtime_error on invalid input.

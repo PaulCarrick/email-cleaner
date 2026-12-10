@@ -1,15 +1,12 @@
 {
-  "applicationClientIdentifier": "00000000-0000-0000-0000-000000000000",
-  "tenant": "common",
   "masterAccount": "primary",
   "accounts": [
-    { "name": "primary", "emailAddress": "you@outlook.com" },
-    { "name": "secondary", "emailAddress": "you@hotmail.com" }
+    { "name": "primary", "emailAddress": "you@outlook.com", "provider": "outlook" },
+    { "name": "secondary", "emailAddress": "you@hotmail.com", "provider": "outlook" }
   ],
   "duplicatesFolderName": "Duplicates",
+  "excludedFolders": ["\\Trash", "\\Junk", "Deleted Items", "Junk Email"],
   "verificationCodeMaximumAgeDays": 7,
-  "duplicateTimeWindowMinutes": 10,
-  "excludedFolders": ["Sent Items", "Drafts", "Deleted Items", "Junk Email", "Outbox", "Duplicates"],
   "verificationPhrases": [
     "verification code",
     "verify your",
@@ -23,5 +20,16 @@
     "authentication code",
     "your code is"
   ],
+  "gemini": {
+    "enabled": true,
+    "model": "gemini-flash-latest",
+    "apiKeyEnvironmentVariable": "GEMINI_API_KEY",
+    "maximumCharactersPerMessage": 4000
+  },
+  "microsoft": {
+    "applicationClientIdentifier": "00000000-0000-0000-0000-000000000000",
+    "tenant": "common"
+  },
+  "moveLogPath": "~/.config/email-cleaner/move-log.jsonl",
   "tokenCacheDirectory": "~/.config/email-cleaner/tokens"
 }

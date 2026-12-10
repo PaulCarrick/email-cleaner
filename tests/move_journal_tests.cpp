@@ -1,0 +1,45 @@
+#include <filesystem>
+
+#include <gtest/gtest.h>
+
+#include "email_cleaner/move_journal.hpp"
+
+namespace {
+
+std::filesystem::path temporaryJournalPath(const std::string& name) {
+  const auto path = std::filesystem::temp_directory_path() / ("email-cleaner-test-" + name + ".jsonl");
+  std::filesystem::remove(path);
+  return path;
+}
+
+}  // namespace
+
+TEST(MoveJournalTests, ReturnsUnrestoredMovesForRun) {
+  const auto path = temporaryJournalPath("pending");
+  email_cleaner::MoveJournal journal(path);
+  email_cleaner::MoveRecord first;
+  first.recordIdentifier = "run1-1";
+  first.runIdentifier = "run1";
+  first.sourceFolderPath = "INBOX";
+  email_cleaner::MoveRecord second = first;
+  second.recordIdentifier = "run1-2";
+  email_cleaner::MoveRecord third = first;
+  third.recordIdentifier = "run2-1";
+  third.runIdentifier = "run2";
+  journal.recordMove(first);
+  journal.recordMove(second);
+  journal.recordMove(third);
+  journal.recordRestore("run1-1");
+
+  const auto runOne = journal.pendingMoves("run1");
+  ASSERT_EQ(runOne.size(), 1u);
+  EXPECT_EQ(runOne.front().recordIdentifier, "run1-2");
+  EXPECT_EQ(runOne.front().sourceFolderPath, "INBOX");
+  EXPECT_EQ(journal.pendingMoves("").size(), 2u);
+  std::filesystem::remove(path);
+}
+
+TEST(MoveJournalTests, MissingJournalHasNothingPending) {
+  email_cleaner::MoveJournal journal(temporaryJournalPath("missing"));
+  EXPECT_TRUE(journal.pendingMoves("").empty());
+}

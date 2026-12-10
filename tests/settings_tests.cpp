@@ -10,12 +10,19 @@
 namespace {
 
 const char* validSettings = R"({
-  "applicationClientIdentifier": "client",
   "masterAccount": "primary",
-  "accounts": [{"name": "primary"}, {"name": "secondary"}],
+  "accounts": [
+    {"name": "primary", "emailAddress": "one@outlook.com"},
+    {"name": "secondary", "emailAddress": "two@hotmail.com"}
+  ],
+  "microsoft": {"applicationClientIdentifier": "client"},
   "verificationCodeMaximumAgeDays": 14,
-  "excludedFolders": ["Sent Items"]
+  "gemini": {"enabled": true, "model": "some-model"}
 })";
+
+bool contains(const std::vector<std::string>& values, const std::string& value) {
+  return std::find(values.begin(), values.end(), value) != values.end();
+}
 
 }  // namespace
 
@@ -23,27 +30,40 @@ TEST(SettingsTests, ParsesValidSettingsAndAppliesDefaults) {
   const auto settings = email_cleaner::parseSettings(validSettings);
   EXPECT_EQ(settings.masterAccount, "primary");
   EXPECT_EQ(settings.accounts.size(), 2u);
+  EXPECT_EQ(settings.accounts.front().provider, "outlook");
   EXPECT_EQ(settings.verificationCodeMaximumAgeDays, 14);
-  EXPECT_EQ(settings.duplicateTimeWindowMinutes, 10);
   EXPECT_EQ(settings.duplicatesFolderName, "Duplicates");
-  EXPECT_TRUE(std::find(settings.excludedFolders.begin(), settings.excludedFolders.end(), "Duplicates") !=
-              settings.excludedFolders.end());
+  EXPECT_TRUE(settings.gemini.enabled);
+  EXPECT_EQ(settings.gemini.model, "some-model");
+  EXPECT_TRUE(contains(settings.excludedFolders, "Duplicates"));
+  EXPECT_TRUE(contains(settings.excludedFolders, "\\Junk"));
+  EXPECT_FALSE(settings.verificationPhrases.empty());
 }
 
 TEST(SettingsTests, RejectsMasterAccountThatIsNotConfigured) {
   EXPECT_THROW(email_cleaner::parseSettings(R"({
-    "applicationClientIdentifier": "client",
     "masterAccount": "missing",
-    "accounts": [{"name": "primary"}]
-  })"), std::runtime_error);
+    "microsoft": {"applicationClientIdentifier": "client"},
+    "accounts": [{"name": "primary", "emailAddress": "one@outlook.com"}]
+  })"),
+               std::runtime_error);
 }
 
 TEST(SettingsTests, RejectsRepeatedAccountNames) {
   EXPECT_THROW(email_cleaner::parseSettings(R"({
-    "applicationClientIdentifier": "client",
     "masterAccount": "primary",
-    "accounts": [{"name": "primary"}, {"name": "primary"}]
-  })"), std::runtime_error);
+    "microsoft": {"applicationClientIdentifier": "client"},
+    "accounts": [{"name": "primary", "emailAddress": "a@b.c"}, {"name": "primary", "emailAddress": "d@e.f"}]
+  })"),
+               std::runtime_error);
+}
+
+TEST(SettingsTests, OutlookAccountsNeedMicrosoftApplication) {
+  EXPECT_THROW(email_cleaner::parseSettings(R"({
+    "masterAccount": "primary",
+    "accounts": [{"name": "primary", "emailAddress": "one@outlook.com"}]
+  })"),
+               std::runtime_error);
 }
 
 TEST(SettingsTests, RejectsMalformedJson) {
@@ -63,4 +83,14 @@ TEST(MailboxCleanerTests, MergeActionsListsEachMessageOnce) {
     {{message, email_cleaner::CleanupReason::OldVerificationCode, {}, {}}});
   ASSERT_EQ(merged.size(), 1u);
   EXPECT_EQ(merged.front().reason, email_cleaner::CleanupReason::Duplicate);
+}
+
+TEST(MailboxCleanerTests, ExcludesFoldersByNamePathOrSpecialUse) {
+  const std::vector<std::string> excluded = {"\\Junk", "Deleted Items", "Archive/Old"};
+  EXPECT_TRUE(email_cleaner::MailboxCleaner::isExcludedFolder({"Bulk", "Bulk", "Bulk", "\\Junk"}, excluded));
+  EXPECT_TRUE(email_cleaner::MailboxCleaner::isExcludedFolder(
+    {"Deleted Items/Sub", "Deleted Items/Sub", "Deleted Items", ""}, excluded));
+  EXPECT_TRUE(
+    email_cleaner::MailboxCleaner::isExcludedFolder({"Archive/Old", "Archive/Old", "Archive", ""}, excluded));
+  EXPECT_FALSE(email_cleaner::MailboxCleaner::isExcludedFolder({"Sent", "Sent", "Sent", "\\Sent"}, excluded));
 }

@@ -5,42 +5,43 @@
 
 using email_cleaner::VerificationCodeDetector;
 
-namespace {
-
-VerificationCodeDetector makeDetector(int maximumAgeDays) {
-  return VerificationCodeDetector({"verification code", "One-Time  Passcode"}, std::chrono::days(maximumAgeDays));
-}
-
-}  // namespace
-
 TEST(VerificationCodeDetectorTests, MatchesPhraseInSubjectOrBodyIgnoringCase) {
-  const auto detector = makeDetector(7);
-  EXPECT_TRUE(detector.looksLikeVerificationCode(
+  const VerificationCodeDetector detector({"verification code", "One-Time  Passcode"}, std::chrono::days(7), nullptr);
+  EXPECT_TRUE(detector.containsVerificationPhrase(
     makeMessage("a", "master", "2026-01-01T00:00:00Z", "Your Verification Code", "123456")));
-  EXPECT_TRUE(detector.looksLikeVerificationCode(
+  EXPECT_TRUE(detector.containsVerificationPhrase(
     makeMessage("b", "master", "2026-01-01T00:00:00Z", "Sign in", "Your one-time\npasscode is 123456")));
-  EXPECT_FALSE(detector.looksLikeVerificationCode(
+  EXPECT_FALSE(detector.containsVerificationPhrase(
     makeMessage("c", "master", "2026-01-01T00:00:00Z", "Newsletter", "Nothing to see")));
 }
 
 TEST(VerificationCodeDetectorTests, OnlyReportsCodesOlderThanMaximumAge) {
-  const auto detector = makeDetector(7);
+  const VerificationCodeDetector detector({"verification code"}, std::chrono::days(7), nullptr);
   const auto currentTime = email_cleaner::parseIsoTimestamp("2026-01-20T00:00:00Z");
-  const auto actions = detector.findOldVerificationCodes({
-    makeMessage("old", "master", "2026-01-10T00:00:00Z", "Verification code", "1"),
-    makeMessage("recent", "master", "2026-01-15T00:00:00Z", "Verification code", "2"),
-    makeMessage("unrelated", "master", "2026-01-01T00:00:00Z", "Invoice", "3"),
-  }, currentTime);
+  const auto actions = detector.findOldVerificationCodes(
+    {
+      makeMessage("old", "master", "2026-01-10T00:00:00Z", "Verification code", "1"),
+      makeMessage("recent", "master", "2026-01-15T00:00:00Z", "Verification code", "2"),
+      makeMessage("unrelated", "master", "2026-01-01T00:00:00Z", "Invoice", "3"),
+    },
+    currentTime);
   ASSERT_EQ(actions.size(), 1u);
   EXPECT_EQ(actions.front().message.identifier, "old");
   EXPECT_EQ(actions.front().reason, email_cleaner::CleanupReason::OldVerificationCode);
 }
 
-TEST(VerificationCodeDetectorTests, ZeroDayAgeReportsEveryCodeOlderThanNow) {
-  const auto detector = makeDetector(0);
+TEST(VerificationCodeDetectorTests, JudgeMustAgreeAndIsOnlyAskedAboutOldPhraseMatches) {
+  FakeContentJudge judge;
+  judge.verificationAnswer = false;
+  const VerificationCodeDetector detector({"verification code"}, std::chrono::days(7), &judge);
   const auto currentTime = email_cleaner::parseIsoTimestamp("2026-01-20T00:00:00Z");
-  const auto actions = detector.findOldVerificationCodes({
-    makeMessage("a", "master", "2026-01-19T23:59:00Z", "Verification code", "1"),
-  }, currentTime);
-  EXPECT_EQ(actions.size(), 1u);
+  const auto actions = detector.findOldVerificationCodes(
+    {
+      makeMessage("old", "master", "2026-01-10T00:00:00Z", "Verification code", "1"),
+      makeMessage("recent", "master", "2026-01-19T00:00:00Z", "Verification code", "2"),
+      makeMessage("unrelated", "master", "2026-01-01T00:00:00Z", "Invoice", "3"),
+    },
+    currentTime);
+  EXPECT_TRUE(actions.empty());
+  EXPECT_EQ(judge.verificationRequests, 1);
 }

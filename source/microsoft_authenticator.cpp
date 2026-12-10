@@ -1,56 +1,61 @@
-#include "email_cleaner/authenticator.hpp"
+#include "email_cleaner/microsoft_authenticator.hpp"
 
 #include <chrono>
 #include <fstream>
 #include <iostream>
-#include <sstream>
 #include <stdexcept>
 #include <thread>
+#include <utility>
 
 #include <nlohmann/json.hpp>
 
 namespace email_cleaner {
 
-namespace {
+MicrosoftAuthenticator::MicrosoftAuthenticator(const HttpClient& httpClient, const MicrosoftSettings& microsoftSettings,
+                                               std::filesystem::path tokenCacheDirectory,
+                                               const AccountSettings& account, std::string scopes)
+  : httpClient(httpClient),
+    microsoftSettings(microsoftSettings),
+    tokenCacheDirectory(std::move(tokenCacheDirectory)),
+    account(account),
+    scopes(std::move(scopes)) {}
 
-constexpr const char* requestedScopes = "offline_access User.Read Mail.ReadWrite";
-
-std::string authorityUrl(const Settings& settings, const std::string& endpoint) {
-  return "https://login.microsoftonline.com/" + settings.tenant + "/oauth2/v2.0/" + endpoint;
+std::string MicrosoftAuthenticator::authorityUrl(const std::string& endpoint) const {
+  return "https://login.microsoftonline.com/" + microsoftSettings.tenant + "/oauth2/v2.0/" + endpoint;
 }
 
-}  // namespace
-
-Authenticator::Authenticator(const HttpClient& httpClient, const Settings& settings, const AccountSettings& account)
-  : httpClient(httpClient), settings(settings), account(account) {}
-
-std::filesystem::path Authenticator::tokenCachePath() const {
-  return settings.tokenCacheDirectory / (account.name + ".json");
+std::filesystem::path MicrosoftAuthenticator::tokenCachePath() const {
+  return tokenCacheDirectory / (account.name + ".json");
 }
 
-std::string Authenticator::acquireAccessToken() {
+std::string MicrosoftAuthenticator::accessToken(bool forceRefresh) {
+  if (!forceRefresh && !cachedAccessToken.empty()) {
+    return cachedAccessToken;
+  }
   std::ifstream cacheStream(tokenCachePath());
   if (cacheStream) {
     try {
       const auto cache = nlohmann::json::parse(cacheStream);
       const auto refreshToken = cache.value("refresh_token", std::string());
       if (!refreshToken.empty()) {
-        return refreshAccessToken(refreshToken);
+        cachedAccessToken = refreshAccessToken(refreshToken);
+        return cachedAccessToken;
       }
     } catch (const std::exception& error) {
       std::cerr << "Cached sign-in for \"" << account.name << "\" could not be used (" << error.what()
                 << "); signing in again.\n";
     }
   }
-  return signInWithDeviceCode();
+  cachedAccessToken = signInWithDeviceCode();
+  return cachedAccessToken;
 }
 
-std::string Authenticator::refreshAccessToken(const std::string& refreshToken) {
-  const auto response = httpClient.postForm(authorityUrl(settings, "token"), {
-    {"client_id", settings.applicationClientIdentifier},
+std::string MicrosoftAuthenticator::refreshAccessToken(const std::string& refreshToken) {
+  const auto response = httpClient.postForm(authorityUrl("token"), {
+    {"client_id", microsoftSettings.applicationClientIdentifier},
     {"grant_type", "refresh_token"},
     {"refresh_token", refreshToken},
-    {"scope", requestedScopes},
+    {"scope", scopes},
   });
   if (response.statusCode != 200) {
     throw std::runtime_error("refresh failed with HTTP " + std::to_string(response.statusCode));
@@ -58,10 +63,10 @@ std::string Authenticator::refreshAccessToken(const std::string& refreshToken) {
   return storeTokensFromResponse(response.body);
 }
 
-std::string Authenticator::signInWithDeviceCode() {
-  const auto codeResponse = httpClient.postForm(authorityUrl(settings, "devicecode"), {
-    {"client_id", settings.applicationClientIdentifier},
-    {"scope", requestedScopes},
+std::string MicrosoftAuthenticator::signInWithDeviceCode() {
+  const auto codeResponse = httpClient.postForm(authorityUrl("devicecode"), {
+    {"client_id", microsoftSettings.applicationClientIdentifier},
+    {"scope", scopes},
   });
   if (codeResponse.statusCode != 200) {
     throw std::runtime_error("Device code request failed (HTTP " + std::to_string(codeResponse.statusCode) +
@@ -72,16 +77,14 @@ std::string Authenticator::signInWithDeviceCode() {
   auto pollInterval = std::chrono::seconds(codeDocument.value("interval", 5));
   const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(codeDocument.value("expires_in", 900));
 
-  std::cout << "\nSign in to account \"" << account.name << "\"";
-  if (!account.emailAddress.empty()) {
-    std::cout << " (" << account.emailAddress << ")";
-  }
-  std::cout << ":\n  " << codeDocument.value("message", std::string()) << "\n" << std::flush;
+  std::cout << "\nSign in to account \"" << account.name << "\" (" << account.emailAddress << "):\n  "
+            << codeDocument.value("message", std::string()) << "\n"
+            << std::flush;
 
   while (std::chrono::steady_clock::now() < deadline) {
     std::this_thread::sleep_for(pollInterval);
-    const auto tokenResponse = httpClient.postForm(authorityUrl(settings, "token"), {
-      {"client_id", settings.applicationClientIdentifier},
+    const auto tokenResponse = httpClient.postForm(authorityUrl("token"), {
+      {"client_id", microsoftSettings.applicationClientIdentifier},
       {"grant_type", "urn:ietf:params:oauth:grant-type:device_code"},
       {"device_code", deviceCode},
     });
@@ -102,13 +105,13 @@ std::string Authenticator::signInWithDeviceCode() {
   throw std::runtime_error("Sign-in timed out for \"" + account.name + "\"");
 }
 
-std::string Authenticator::storeTokensFromResponse(const std::string& responseBody) {
+std::string MicrosoftAuthenticator::storeTokensFromResponse(const std::string& responseBody) {
   const auto tokenDocument = nlohmann::json::parse(responseBody);
-  const auto accessToken = tokenDocument.at("access_token").get<std::string>();
+  const auto accessTokenText = tokenDocument.at("access_token").get<std::string>();
   const auto refreshToken = tokenDocument.value("refresh_token", std::string());
   if (!refreshToken.empty()) {
-    std::filesystem::create_directories(settings.tokenCacheDirectory);
-    std::filesystem::permissions(settings.tokenCacheDirectory, std::filesystem::perms::owner_all,
+    std::filesystem::create_directories(tokenCacheDirectory);
+    std::filesystem::permissions(tokenCacheDirectory, std::filesystem::perms::owner_all,
                                  std::filesystem::perm_options::replace);
     const auto cachePath = tokenCachePath();
     {
@@ -118,7 +121,7 @@ std::string Authenticator::storeTokensFromResponse(const std::string& responseBo
     std::filesystem::permissions(cachePath, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write,
                                  std::filesystem::perm_options::replace);
   }
-  return accessToken;
+  return accessTokenText;
 }
 
 }  // namespace email_cleaner

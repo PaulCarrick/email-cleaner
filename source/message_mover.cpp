@@ -1,0 +1,113 @@
+#include "email_cleaner/message_mover.hpp"
+
+#include <stdexcept>
+#include <utility>
+
+#include "email_cleaner/time_utilities.hpp"
+
+namespace email_cleaner {
+
+std::string describeCleanupReason(CleanupReason reason) {
+  return reason == CleanupReason::Duplicate ? "duplicate" : "old verification code";
+}
+
+MessageMover::MessageMover(std::map<std::string, MailProvider*> providersByAccount, std::string masterAccountName,
+                           std::string duplicatesFolderName, MoveJournal& journal, std::string runIdentifier)
+  : providersByAccount(std::move(providersByAccount)),
+    masterAccountName(std::move(masterAccountName)),
+    duplicatesFolderName(std::move(duplicatesFolderName)),
+    journal(journal),
+    runIdentifier(std::move(runIdentifier)) {}
+
+MailProvider& MessageMover::providerFor(const std::string& accountName) const {
+  const auto iterator = providersByAccount.find(accountName);
+  if (iterator == providersByAccount.end() || iterator->second == nullptr) {
+    throw std::runtime_error("Account \"" + accountName + "\" is not configured");
+  }
+  return *iterator->second;
+}
+
+const MailFolder& MessageMover::duplicatesFolder() {
+  if (!cachedDuplicatesFolder) {
+    cachedDuplicatesFolder =
+      std::make_unique<MailFolder>(providerFor(masterAccountName).ensureTopLevelFolder(duplicatesFolderName));
+  }
+  return *cachedDuplicatesFolder;
+}
+
+void MessageMover::moveToDuplicates(const CleanupAction& action) {
+  const EmailMessage& message = action.message;
+  MailProvider& master = providerFor(masterAccountName);
+  const MailFolder& destination = duplicatesFolder();
+
+  MoveRecord record;
+  record.recordIdentifier = runIdentifier + "-" + std::to_string(++moveCounter);
+  record.runIdentifier = runIdentifier;
+  record.movedAt = formatIsoTimestamp(std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()));
+  record.reason = describeCleanupReason(action.reason);
+  record.internetMessageIdentifier = message.internetMessageIdentifier;
+  record.subject = message.subject;
+  record.sourceAccount = message.accountName;
+  record.sourceFolderIdentifier = message.folderIdentifier;
+  record.sourceFolderPath = message.folderPath;
+  record.sourceMessageIdentifier = message.identifier;
+  record.destinationAccount = masterAccountName;
+  record.destinationFolderIdentifier = destination.identifier;
+
+  if (message.accountName == masterAccountName) {
+    record.destinationMessageIdentifier = master.moveMessage(message.identifier, destination);
+    journal.recordMove(record);
+    return;
+  }
+
+  // Between accounts: copy into the master, then park the original in its own deleted items.
+  MailProvider& source = providerFor(message.accountName);
+  const std::string rawMessage = source.exportRawMessage(message.identifier);
+  record.destinationMessageIdentifier =
+    master.importRawMessage(destination, rawMessage, message.isRead, message.receivedTime);
+  try {
+    const MailFolder parkingFolder = source.deletedItemsFolder();
+    record.originalParkedFolderIdentifier = parkingFolder.identifier;
+    record.originalParkedMessageIdentifier = source.moveMessage(message.identifier, parkingFolder);
+  } catch (...) {
+    // The copy exists in the master, so record it even though the original stayed put.
+    record.originalParkedFolderIdentifier.clear();
+    journal.recordMove(record);
+    throw;
+  }
+  journal.recordMove(record);
+}
+
+void MessageMover::restore(const MoveRecord& record) {
+  MailProvider& source = providerFor(record.sourceAccount);
+  const auto sourceFolder = source.findFolder(record.sourceFolderIdentifier);
+  if (!sourceFolder) {
+    throw std::runtime_error("Original folder \"" + record.sourceFolderPath + "\" no longer exists in \"" +
+                             record.sourceAccount + "\"");
+  }
+
+  if (record.sourceAccount == record.destinationAccount) {
+    if (!source.findMessage(record.destinationMessageIdentifier, record.destinationFolderIdentifier)) {
+      throw std::runtime_error("Message is no longer in \"" + record.destinationFolderIdentifier + "\"");
+    }
+    source.moveMessage(record.destinationMessageIdentifier, *sourceFolder);
+    journal.recordRestore(record.recordIdentifier);
+    return;
+  }
+
+  MailProvider& master = providerFor(record.destinationAccount);
+  if (!record.originalParkedFolderIdentifier.empty()) {
+    if (!source.findMessage(record.originalParkedMessageIdentifier, record.originalParkedFolderIdentifier)) {
+      throw std::runtime_error("Original is no longer in \"" + record.originalParkedFolderIdentifier + "\" of \"" +
+                               record.sourceAccount + "\"");
+    }
+    source.moveMessage(record.originalParkedMessageIdentifier, *sourceFolder);
+  }
+  // The original is back, so the copy in the master goes to the master's deleted items.
+  if (master.findMessage(record.destinationMessageIdentifier, record.destinationFolderIdentifier)) {
+    master.moveMessage(record.destinationMessageIdentifier, master.deletedItemsFolder());
+  }
+  journal.recordRestore(record.recordIdentifier);
+}
+
+}  // namespace email_cleaner

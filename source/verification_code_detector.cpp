@@ -6,19 +6,20 @@
 
 namespace email_cleaner {
 
-VerificationCodeDetector::VerificationCodeDetector(std::vector<std::string> phrases, std::chrono::days maximumAge)
-  : maximumAge(maximumAge) {
+VerificationCodeDetector::VerificationCodeDetector(std::vector<std::string> phrases, std::chrono::days maximumAge,
+                                                   ContentJudge* contentJudge)
+  : maximumAge(maximumAge), contentJudge(contentJudge) {
   for (const auto& phrase : phrases) {
     const std::string normalizedPhrase = normalizeWhitespace(phrase);
     if (!normalizedPhrase.empty()) {
-      lowercasePhrases.push_back(normalizedPhrase);
+      normalizedPhrases.push_back(normalizedPhrase);
     }
   }
 }
 
-bool VerificationCodeDetector::looksLikeVerificationCode(const EmailMessage& message) const {
+bool VerificationCodeDetector::containsVerificationPhrase(const EmailMessage& message) const {
   const std::string searchableText = normalizeWhitespace(message.subject) + '\n' + normalizeWhitespace(message.bodyText);
-  for (const auto& phrase : lowercasePhrases) {
+  for (const auto& phrase : normalizedPhrases) {
     if (searchableText.find(phrase) != std::string::npos) {
       return true;
     }
@@ -27,13 +28,16 @@ bool VerificationCodeDetector::looksLikeVerificationCode(const EmailMessage& mes
 }
 
 std::vector<CleanupAction> VerificationCodeDetector::findOldVerificationCodes(
-  const std::vector<EmailMessage>& messages,
-  std::chrono::sys_seconds currentTime) const {
+  const std::vector<EmailMessage>& messages, std::chrono::sys_seconds currentTime) const {
   std::vector<CleanupAction> actions;
   for (const auto& message : messages) {
-    if (currentTime - message.receivedTime > maximumAge && looksLikeVerificationCode(message)) {
-      actions.push_back(CleanupAction{message, CleanupReason::OldVerificationCode, {}, {}});
+    if (currentTime - message.receivedTime <= maximumAge || !containsVerificationPhrase(message)) {
+      continue;
     }
+    if (contentJudge != nullptr && !contentJudge->isVerificationCode(message)) {
+      continue;
+    }
+    actions.push_back(CleanupAction{message, CleanupReason::OldVerificationCode, {}, {}});
   }
   return actions;
 }
