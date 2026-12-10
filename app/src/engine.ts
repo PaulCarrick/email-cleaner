@@ -1,0 +1,189 @@
+// Talks to the Tauri shell, which runs the C++ engine. In a plain browser (for design work)
+// a small in-memory stand-in is used instead, so every screen can be previewed.
+
+import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+
+export interface EngineResult {
+  exit_code: number;
+  standard_output: string;
+  standard_error: string;
+}
+
+export interface EngineLine {
+  stream_identifier: string;
+  line: string;
+  is_error: boolean;
+}
+
+export interface RunSummary {
+  runIdentifier: string;
+  movedCount: number;
+  restoredCount: number;
+}
+
+export interface SecretStatus {
+  gemini: boolean;
+  accounts: Record<string, boolean>;
+}
+
+export interface ConnectionResult {
+  ok: boolean;
+  address?: string;
+  folderCount?: number;
+  error?: string;
+}
+
+const isTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+export async function readSettingsText(): Promise<string | null> {
+  if (!isTauri) {
+    return localStorage.getItem("email-cleaner-preview-settings");
+  }
+  return invoke<string | null>("read_settings");
+}
+
+export async function writeSettingsText(text: string): Promise<void> {
+  if (!isTauri) {
+    localStorage.setItem("email-cleaner-preview-settings", text);
+    return;
+  }
+  await invoke("write_settings", { text });
+}
+
+export async function settingsLocation(): Promise<string> {
+  if (!isTauri) {
+    return "~/.config/email-cleaner/settings.json";
+  }
+  return invoke<string>("settings_location");
+}
+
+export async function runEngine(engineArguments: string[], input?: string, streamIdentifier?: string): Promise<EngineResult> {
+  if (!isTauri) {
+    return previewEngine(engineArguments, streamIdentifier);
+  }
+  return invoke<EngineResult>("run_engine", { arguments: engineArguments, input: input ?? null, streamIdentifier: streamIdentifier ?? null });
+}
+
+export function listenToEngine(handler: (line: EngineLine) => void): Promise<UnlistenFn> {
+  if (!isTauri) {
+    previewListeners.add(handler);
+    return Promise.resolve(() => previewListeners.delete(handler));
+  }
+  return listen<EngineLine>("engine-line", (event) => handler(event.payload));
+}
+
+export async function openExternal(url: string): Promise<void> {
+  if (!isTauri) {
+    window.open(url, "_blank");
+    return;
+  }
+  const { openUrl } = await import("@tauri-apps/plugin-opener");
+  await openUrl(url);
+}
+
+function parseJsonOutput<T>(result: EngineResult, fallback: T): T {
+  const lastLine = result.standard_output.trim().split("\n").pop() ?? "";
+  try {
+    return JSON.parse(lastLine) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+export async function checkSettings(): Promise<string | null> {
+  const result = await runEngine(["check-settings"]);
+  return result.exit_code === 0 ? null : result.standard_error.replace(/^Error: /, "").trim();
+}
+
+export async function fetchSecretStatus(): Promise<SecretStatus> {
+  return parseJsonOutput(await runEngine(["secret-status"]), { gemini: false, accounts: {} });
+}
+
+export async function fetchRuns(): Promise<RunSummary[]> {
+  return parseJsonOutput(await runEngine(["list-runs"]), []);
+}
+
+export async function saveAccountSecret(accountName: string, secret: string): Promise<void> {
+  const result = await runEngine(["set-secret", "--account", accountName], secret);
+  if (result.exit_code !== 0) {
+    throw new Error(result.standard_error.replace(/^Error: /, "").trim());
+  }
+}
+
+export async function saveGeminiKey(key: string): Promise<void> {
+  const result = await runEngine(["set-secret", "--gemini"], key);
+  if (result.exit_code !== 0) {
+    throw new Error(result.standard_error.replace(/^Error: /, "").trim());
+  }
+}
+
+export async function testConnection(accountName: string, streamIdentifier: string): Promise<ConnectionResult> {
+  const result = await runEngine(["test-connection", "--account", accountName], undefined, streamIdentifier);
+  return parseJsonOutput(result, { ok: false, error: result.standard_error.trim() || "No answer from the engine" });
+}
+
+// Microsoft's device sign-in prints a line such as "To sign in, use a web browser to open the
+// page https://microsoft.com/devicelogin and enter the code ABCD1234 to authenticate."
+export function findDeviceSignIn(line: string): { url: string; code: string } | null {
+  const match = line.match(/(https:\/\/\S+?)\s.*?code\s+([A-Z0-9-]{6,})/i);
+  return match ? { url: match[1], code: match[2] } : null;
+}
+
+// ----- Browser preview stand-in -----
+
+const previewListeners = new Set<(line: EngineLine) => void>();
+
+function previewEmit(streamIdentifier: string | undefined, line: string) {
+  if (!streamIdentifier) return;
+  for (const listener of previewListeners) {
+    listener({ stream_identifier: streamIdentifier, line, is_error: false });
+  }
+}
+
+const delay = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+
+async function previewEngine(engineArguments: string[], streamIdentifier?: string): Promise<EngineResult> {
+  const ok = (standard_output: string): EngineResult => ({ exit_code: 0, standard_output, standard_error: "" });
+  switch (engineArguments[0]) {
+    case "secret-status":
+      return ok(JSON.stringify({ gemini: true, accounts: { "paul": true, "paul-hotmail": false } }) + "\n");
+    case "list-runs":
+      return ok(
+        JSON.stringify([
+          { runIdentifier: "2026-12-09T18:02:11Z", movedCount: 214, restoredCount: 0 },
+          { runIdentifier: "2026-12-02T08:45:30Z", movedCount: 37, restoredCount: 37 },
+        ]) + "\n",
+      );
+    case "test-connection":
+      await delay(600);
+      previewEmit(streamIdentifier, "To sign in, use a web browser to open the page https://microsoft.com/devicelogin and enter the code F7KQ2MXRP to authenticate.");
+      await delay(900);
+      return ok(JSON.stringify({ ok: true, address: "you@outlook.com at outlook.office365.com", folderCount: 23 }) + "\n");
+    case undefined:
+    case "clean": {
+      const lines = [
+        "Connected to \"paul\" (paul@outlook.com at outlook.office365.com)",
+        "Connected to \"paul-hotmail\" (paul@hotmail.com at outlook.office365.com)",
+        "Scanned 18234 messages in \"paul\"",
+        "Scanned 6120 messages in \"paul-hotmail\"",
+        "Moved  paul-hotmail | Inbox | 2026-11-02T14:11:09Z | news@shop.example | Your weekly deals | duplicate",
+        "Moved  paul | Inbox | 2026-10-21T09:30:00Z | account-security@microsoft.com | Your security code | old verification code",
+        "",
+        "Moved 2 messages to \"Duplicates\" in \"paul\".",
+        "Run identifier: 2026-12-10T20:30:00Z (undo with: email-cleaner restore --run 2026-12-10T20:30:00Z)",
+      ];
+      for (const line of lines) {
+        await delay(250);
+        previewEmit(streamIdentifier, line);
+      }
+      return ok(lines.join("\n"));
+    }
+    case "restore":
+      await delay(400);
+      previewEmit(streamIdentifier, "Restored 37 messages.");
+      return ok("Restored 37 messages.\n");
+    default:
+      return ok("Saved.\n");
+  }
+}

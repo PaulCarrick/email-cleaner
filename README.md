@@ -46,6 +46,24 @@ restored if it is still where the tool left it; anything you already deleted is 
 reported. For a message that came from another account, the original is moved back out of that
 account's Deleted Items and the copy in the master is moved to the master's Deleted Items.
 
+## Settings app
+
+`app/` holds a Mac app for everything in the settings file: accounts (with the technical details
+on each account's Advanced tab), cleaning rules, smart matching, and a Clean page that runs the
+engine, shows its progress, and lists past runs with an Undo button. It is a React front end in a
+Tauri shell; the C++ engine does all the mail and Keychain work.
+
+```bash
+cd app
+npm install
+npm run prepare-engine     # copies build/email-cleaner into the app bundle
+npx tauri dev              # run it during development
+npx tauri build --bundles app   # build "Email Cleaner.app"
+```
+
+Building the app needs Node.js and Rust (`brew install node rust`). `npm run dev` alone opens the
+front end in a browser with sample data, which is handy for design work.
+
 ## Building
 
 Requires CMake 3.24 or newer, a C++20 compiler, libcurl, OpenSSL 3 and iconv. On a Mac:

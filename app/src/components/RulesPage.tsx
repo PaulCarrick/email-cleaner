@@ -1,0 +1,100 @@
+import type { Settings } from "../settings";
+import { defaultExcludedFolders, defaultVerificationPhrases } from "../settings";
+import { ChipEditor, Disclosure, TextField } from "./ui";
+
+export function RulesPage(props: { settings: Settings; onChange: (settings: Settings) => void }) {
+  const { settings, onChange } = props;
+  const days = settings.verificationCodeMaximumAgeDays;
+  return (
+    <div className="page">
+      <header className="page-header">
+        <div>
+          <h1>Cleaning rules</h1>
+          <p>What gets moved, and where it goes. Nothing is ever deleted: you empty the Duplicates folder yourself.</p>
+        </div>
+      </header>
+
+      <section className="card">
+        <h2 className="card-title">Duplicates</h2>
+        <p className="card-description">
+          Emails with the same subject and body are duplicates, in any account or folder. The master account's copy is
+          kept; otherwise the oldest copy is kept.
+        </p>
+        <TextField
+          label="Duplicates folder"
+          value={settings.duplicatesFolderName}
+          placeholder="Duplicates"
+          hint="Created in the master account when needed."
+          onChange={(value) => onChange({ ...settings, duplicatesFolderName: value })}
+        />
+      </section>
+
+      <section className="card">
+        <h2 className="card-title">Verification codes</h2>
+        <p className="card-description">One-time codes are only useful for a few minutes, so old ones are moved too.</p>
+        <div className="field">
+          <span className="field-label">Move verification codes older than</span>
+          <div className="range-row">
+            <input
+              type="range"
+              min={0}
+              max={90}
+              value={days}
+              onChange={(event) => onChange({ ...settings, verificationCodeMaximumAgeDays: Number(event.target.value) })}
+            />
+            <div className="range-value">
+              <input
+                className="input number"
+                type="number"
+                min={0}
+                value={days}
+                onChange={(event) =>
+                  onChange({ ...settings, verificationCodeMaximumAgeDays: Math.max(0, Number(event.target.value) || 0) })
+                }
+              />
+              <span>{days === 1 ? "day" : "days"}</span>
+            </div>
+          </div>
+        </div>
+        <Disclosure title="Phrases that mark a verification code">
+          <ChipEditor
+            label="Phrases"
+            values={settings.verificationPhrases}
+            placeholder="Add a phrase and press Enter"
+            hint={
+              <>
+                An email needs one of these in its subject or body. With smart matching on, Gemini also has to agree.{" "}
+                <button type="button" className="link" onClick={() => onChange({ ...settings, verificationPhrases: [...defaultVerificationPhrases] })}>
+                  Reset to defaults
+                </button>
+              </>
+            }
+            onChange={(values) => onChange({ ...settings, verificationPhrases: values })}
+          />
+        </Disclosure>
+      </section>
+
+      <section className="card">
+        <h2 className="card-title">Folders to skip</h2>
+        <p className="card-description">
+          Every folder is cleaned, including Sent and Drafts, except these. Deleted items and the Duplicates folder are
+          always skipped.
+        </p>
+        <ChipEditor
+          label="Skipped folders"
+          values={settings.excludedFolders}
+          placeholder="Add a folder name and press Enter"
+          hint={
+            <>
+              Use a folder name (Archive), a path (Archive/2019), or a special folder: \Junk, \Trash, \Sent, \Drafts.{" "}
+              <button type="button" className="link" onClick={() => onChange({ ...settings, excludedFolders: [...defaultExcludedFolders] })}>
+                Reset to defaults
+              </button>
+            </>
+          }
+          onChange={(values) => onChange({ ...settings, excludedFolders: values })}
+        />
+      </section>
+    </div>
+  );
+}
