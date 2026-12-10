@@ -45,6 +45,8 @@ std::vector<CleanupAction> MailboxCleaner::mergeActions(
 
 int MailboxCleaner::run() {
   HttpClient httpClient;
+  // Authenticators must outlive the Graph clients, which call them to refresh expired tokens.
+  std::map<std::string, Authenticator> authenticatorsByAccount;
   std::map<std::string, GraphClient> clientsByAccount;
   std::vector<EmailMessage> allMessages;
 
@@ -54,9 +56,12 @@ int MailboxCleaner::run() {
   }
 
   for (const auto& account : settings.accounts) {
-    Authenticator authenticator(httpClient, settings, account);
-    auto [iterator, inserted] =
-      clientsByAccount.emplace(account.name, GraphClient(httpClient, authenticator.acquireAccessToken(), account.name));
+    auto [authenticatorIterator, authenticatorInserted] =
+      authenticatorsByAccount.emplace(account.name, Authenticator(httpClient, settings, account));
+    Authenticator* authenticator = &authenticatorIterator->second;
+    auto [iterator, inserted] = clientsByAccount.emplace(
+      account.name,
+      GraphClient(httpClient, [authenticator] { return authenticator->acquireAccessToken(); }, account.name));
     const GraphClient& client = iterator->second;
 
     // Guard against a sign-in to the wrong mailbox, which would move mail in the wrong account.

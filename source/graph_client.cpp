@@ -23,8 +23,13 @@ std::string stringOrEmpty(const nlohmann::json& document, const char* key) {
 
 }  // namespace
 
-GraphClient::GraphClient(const HttpClient& httpClient, std::string accessToken, std::string accountName)
-  : httpClient(httpClient), accessToken(std::move(accessToken)), accountName(std::move(accountName)) {}
+GraphClient::GraphClient(const HttpClient& httpClient, std::function<std::string()> accessTokenProvider,
+                         std::string accountName)
+  : httpClient(httpClient),
+    accessTokenProvider(std::move(accessTokenProvider)),
+    accountName(std::move(accountName)) {
+  accessToken = this->accessTokenProvider();
+}
 
 std::map<std::string, std::string> GraphClient::requestHeaders() const {
   return {
@@ -38,11 +43,17 @@ nlohmann::json GraphClient::sendRequest(
   const std::string& method,
   const std::string& url,
   const std::string& jsonBody) const {
+  bool refreshedToken = false;
   for (int attempt = 1; attempt <= maximumAttempts; ++attempt) {
     const auto response = method == "POST" ? httpClient.postJson(url, jsonBody, requestHeaders())
                                            : httpClient.get(url, requestHeaders());
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return response.body.empty() ? nlohmann::json::object() : nlohmann::json::parse(response.body);
+    }
+    if (response.statusCode == 401 && !refreshedToken) {
+      accessToken = accessTokenProvider();
+      refreshedToken = true;
+      continue;
     }
     const bool retryable = response.statusCode == 429 || response.statusCode == 503 || response.statusCode == 504;
     if (!retryable || attempt == maximumAttempts) {
