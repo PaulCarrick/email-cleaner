@@ -79,8 +79,12 @@ Outlook accounts sign in with Microsoft's device code flow, which works for pers
    **Office 365 Exchange Online**, **Delegated permissions**, and add `IMAP.AccessAsUser.All`.
 
 The first run asks you to sign in to each account by visiting a Microsoft page and entering a
-code. Later runs reuse the cached sign-in. To sign in again, delete that account's file in
-`tokenCacheDirectory`.
+code. The refresh token is kept in the macOS Keychain (service `email-cleaner-microsoft-sign-in`),
+so later runs reuse the sign-in. To sign in again, delete that Keychain item:
+
+```bash
+security delete-generic-password -s email-cleaner-microsoft-sign-in -a you@outlook.com
+```
 
 ### Gemini
 
@@ -110,7 +114,6 @@ Copy `config/settings.example.json` to `~/.config/email-cleaner/settings.json` a
 | `gemini` | `enabled`, `model`, `apiKeyEnvironmentVariable` and `maximumCharactersPerMessage`. |
 | `microsoft` | `applicationClientIdentifier` from the app registration and `tenant` (`common`). |
 | `moveLogPath` | The move log used by `restore`. |
-| `tokenCacheDirectory` | Where sign-in refresh tokens are stored (owner-only permissions). |
 
 ## Account login details
 
@@ -119,7 +122,7 @@ written in the settings file.
 
 **Outlook.com and Microsoft 365** (`"provider": "outlook"`): the server defaults to
 `outlook.office365.com` port 993 and the user name to `emailAddress`. Sign-in uses Microsoft's
-browser sign-in, and the refresh token is cached in `tokenCacheDirectory`.
+browser sign-in, and the refresh token is kept in the macOS Keychain.
 
 ```json
 { "name": "primary", "emailAddress": "you@outlook.com", "provider": "outlook" }

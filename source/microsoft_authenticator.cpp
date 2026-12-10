@@ -1,7 +1,8 @@
 #include "email_cleaner/microsoft_authenticator.hpp"
 
+#include "email_cleaner/keychain.hpp"
+
 #include <chrono>
-#include <fstream>
 #include <iostream>
 #include <stdexcept>
 #include <thread>
@@ -12,11 +13,9 @@
 namespace email_cleaner {
 
 MicrosoftAuthenticator::MicrosoftAuthenticator(const HttpClient& httpClient, const MicrosoftSettings& microsoftSettings,
-                                               std::filesystem::path tokenCacheDirectory,
                                                const AccountSettings& account, std::string scopes)
   : httpClient(httpClient),
     microsoftSettings(microsoftSettings),
-    tokenCacheDirectory(std::move(tokenCacheDirectory)),
     account(account),
     scopes(std::move(scopes)) {}
 
@@ -24,25 +23,17 @@ std::string MicrosoftAuthenticator::authorityUrl(const std::string& endpoint) co
   return "https://login.microsoftonline.com/" + microsoftSettings.tenant + "/oauth2/v2.0/" + endpoint;
 }
 
-std::filesystem::path MicrosoftAuthenticator::tokenCachePath() const {
-  return tokenCacheDirectory / (account.name + ".json");
-}
-
 std::string MicrosoftAuthenticator::accessToken(bool forceRefresh) {
   if (!forceRefresh && !cachedAccessToken.empty()) {
     return cachedAccessToken;
   }
-  std::ifstream cacheStream(tokenCachePath());
-  if (cacheStream) {
+  const std::string refreshToken = readPasswordFromKeychainIfPresent(keychainService, account.emailAddress);
+  if (!refreshToken.empty()) {
     try {
-      const auto cache = nlohmann::json::parse(cacheStream);
-      const auto refreshToken = cache.value("refresh_token", std::string());
-      if (!refreshToken.empty()) {
-        cachedAccessToken = refreshAccessToken(refreshToken);
-        return cachedAccessToken;
-      }
+      cachedAccessToken = refreshAccessToken(refreshToken);
+      return cachedAccessToken;
     } catch (const std::exception& error) {
-      std::cerr << "Cached sign-in for \"" << account.name << "\" could not be used (" << error.what()
+      std::cerr << "Saved sign-in for \"" << account.name << "\" could not be used (" << error.what()
                 << "); signing in again.\n";
     }
   }
@@ -110,16 +101,7 @@ std::string MicrosoftAuthenticator::storeTokensFromResponse(const std::string& r
   const auto accessTokenText = tokenDocument.at("access_token").get<std::string>();
   const auto refreshToken = tokenDocument.value("refresh_token", std::string());
   if (!refreshToken.empty()) {
-    std::filesystem::create_directories(tokenCacheDirectory);
-    std::filesystem::permissions(tokenCacheDirectory, std::filesystem::perms::owner_all,
-                                 std::filesystem::perm_options::replace);
-    const auto cachePath = tokenCachePath();
-    {
-      std::ofstream cacheStream(cachePath, std::ios::trunc);
-      cacheStream << nlohmann::json{{"refresh_token", refreshToken}}.dump();
-    }
-    std::filesystem::permissions(cachePath, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write,
-                                 std::filesystem::perm_options::replace);
+    writePasswordToKeychain(keychainService, account.emailAddress, refreshToken);
   }
   return accessTokenText;
 }

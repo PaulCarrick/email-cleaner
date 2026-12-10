@@ -92,8 +92,6 @@ Settings parseSettings(const std::string& jsonText) {
 
     settings.moveLogPath =
       expandHomeDirectory(document.value("moveLogPath", std::string("~/.config/email-cleaner/move-log.jsonl")));
-    settings.tokenCacheDirectory =
-      expandHomeDirectory(document.value("tokenCacheDirectory", std::string("~/.config/email-cleaner/tokens")));
   } catch (const nlohmann::json::exception& error) {
     throw std::runtime_error(std::string("Invalid settings: ") + error.what());
   }

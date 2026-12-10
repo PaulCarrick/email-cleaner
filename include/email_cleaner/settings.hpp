@@ -39,7 +39,6 @@ struct Settings {
   GeminiSettings gemini;
   MicrosoftSettings microsoft;
   std::filesystem::path moveLogPath;
-  std::filesystem::path tokenCacheDirectory;
 
   const AccountSettings& findAccount(const std::string& accountName) const;
 };

@@ -63,8 +63,7 @@ std::unique_ptr<MailProvider> createMailProvider(const HttpClient& httpClient, c
   if (account.provider == "outlook") {
     auto serverSettings = readServerSettings(account, "outlook.office365.com");
     const std::string scopes = account.providerSettings.value("scopes", std::string(microsoftImapScopes));
-    auto authenticator = std::make_unique<MicrosoftAuthenticator>(httpClient, settings.microsoft,
-                                                                  settings.tokenCacheDirectory, account, scopes);
+    auto authenticator = std::make_unique<MicrosoftAuthenticator>(httpClient, settings.microsoft, account, scopes);
     return std::make_unique<ImapProviderWithSignIn>(account, std::move(serverSettings), std::move(authenticator));
   }
   if (account.provider == "imap") {
