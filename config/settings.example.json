@@ -1,0 +1,27 @@
+{
+  "applicationClientIdentifier": "00000000-0000-0000-0000-000000000000",
+  "tenant": "common",
+  "masterAccount": "primary",
+  "accounts": [
+    { "name": "primary", "emailAddress": "you@outlook.com" },
+    { "name": "secondary", "emailAddress": "you@hotmail.com" }
+  ],
+  "duplicatesFolderName": "Duplicates",
+  "verificationCodeMaximumAgeDays": 7,
+  "duplicateTimeWindowMinutes": 10,
+  "excludedFolders": ["Sent Items", "Drafts", "Deleted Items", "Junk Email", "Outbox", "Duplicates"],
+  "verificationPhrases": [
+    "verification code",
+    "verify your",
+    "one-time passcode",
+    "one-time password",
+    "one time code",
+    "security code",
+    "sign-in code",
+    "login code",
+    "confirmation code",
+    "authentication code",
+    "your code is"
+  ],
+  "tokenCacheDirectory": "~/.config/email-cleaner/tokens"
+}
