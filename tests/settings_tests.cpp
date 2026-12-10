@@ -66,6 +66,34 @@ TEST(SettingsTests, OutlookAccountsNeedMicrosoftApplication) {
                std::runtime_error);
 }
 
+TEST(SettingsTests, ImapAccountsNeedHostAndNoPassword) {
+  EXPECT_THROW(email_cleaner::parseSettings(R"({
+    "masterAccount": "icloud",
+    "accounts": [{"name": "icloud", "emailAddress": "me@icloud.com", "provider": "imap"}]
+  })"),
+               std::runtime_error);
+  EXPECT_THROW(email_cleaner::parseSettings(R"({
+    "masterAccount": "icloud",
+    "accounts": [{"name": "icloud", "emailAddress": "me@icloud.com", "provider": "imap",
+                  "providerSettings": {"host": "imap.mail.me.com", "password": "oops"}}]
+  })"),
+               std::runtime_error);
+  const auto settings = email_cleaner::parseSettings(R"({
+    "masterAccount": "icloud",
+    "accounts": [{"name": "icloud", "emailAddress": "me@icloud.com", "provider": "imap",
+                  "providerSettings": {"host": "imap.mail.me.com", "userName": "me"}}]
+  })");
+  EXPECT_EQ(settings.accounts.front().providerSettings.at("userName"), "me");
+}
+
+TEST(SettingsTests, RejectsUnknownProvider) {
+  EXPECT_THROW(email_cleaner::parseSettings(R"({
+    "masterAccount": "a",
+    "accounts": [{"name": "a", "emailAddress": "a@b.c", "provider": "carrier-pigeon"}]
+  })"),
+               std::runtime_error);
+}
+
 TEST(SettingsTests, RejectsMalformedJson) {
   EXPECT_THROW(email_cleaner::parseSettings("{ not json"), std::runtime_error);
 }

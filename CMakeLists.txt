@@ -34,6 +34,7 @@ add_library(email_cleaner_core
   source/http_client.cpp
   source/microsoft_authenticator.cpp
   source/provider_factory.cpp
+  source/keychain.cpp
   source/gemini_content_judge.cpp
   source/duplicate_finder.cpp
   source/verification_code_detector.cpp
@@ -43,6 +44,9 @@ add_library(email_cleaner_core
 )
 target_include_directories(email_cleaner_core PUBLIC include)
 target_link_libraries(email_cleaner_core PUBLIC nlohmann_json::nlohmann_json CURL::libcurl OpenSSL::SSL Iconv::Iconv)
+if(APPLE)
+  target_link_libraries(email_cleaner_core PUBLIC "-framework Security" "-framework CoreFoundation")
+endif()
 target_compile_options(email_cleaner_core PRIVATE -Wall -Wextra -Wpedantic)
 
 add_executable(email-cleaner source/main.cpp)

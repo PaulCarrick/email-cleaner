@@ -30,7 +30,8 @@ struct ProviderFixture {
   email_cleaner::AccountSettings account{"main", "me@outlook.com", "outlook", nlohmann::json::object()};
   FixedTokenSource tokenSource;
   std::deque<Step> steps;
-  email_cleaner::ImapMailProvider provider{account, {"imap.example.com", 993}, tokenSource,
+  email_cleaner::ImapMailProvider provider{account, {"imap.example.com", 993, ""},
+                                           email_cleaner::ImapMailProvider::oauthSignIn(tokenSource),
                                            [this] { return std::make_unique<ScriptedTransport>(&steps); }};
 };
 
@@ -57,7 +58,7 @@ TEST(ImapMailProviderTests, ListsFoldersAndReadsMessages) {
     fixture.steps.push_back(step);
   }
 
-  EXPECT_EQ(fixture.provider.connect(), "me@outlook.com");
+  EXPECT_EQ(fixture.provider.connect(), "me@outlook.com at imap.example.com");
   const auto folders = fixture.provider.listFolders();
   ASSERT_EQ(folders.size(), 4u);
   EXPECT_EQ(folders[2].topLevelName, "Work");
@@ -99,12 +100,12 @@ TEST(ImapMailProviderTests, MovesMessageAndUsesCopyUniqueIdentifier) {
 TEST(ImapMailProviderTests, AppendsRawMessageWithFlagsAndDate) {
   ProviderFixture fixture;
   fixture.steps = signInSteps();
-  // The script cannot tell an empty client line from a server-only step, so the message has no blank line.
-  const std::string raw = "Subject: x\r\nbody";
+  const std::string raw = "Subject: x\r\n\r\nbody";
   for (const auto& step : std::deque<Step>{
          {"A0004 APPEND \"Duplicates\" (\\Seen) \"01-Jan-2026 10:00:00 +0000\" {" + std::to_string(raw.size()) + "}",
           "+ go ahead\r\n"},
          {"Subject: x", ""},
+         {"", ""},
          {"body", "A0004 OK [APPENDUID 9 33] appended\r\n"},
        }) {
     fixture.steps.push_back(step);
@@ -122,4 +123,43 @@ TEST(ImapMailProviderTests, RejectsMoveWhenFolderWasRebuilt) {
   fixture.provider.connect();
   EXPECT_THROW(fixture.provider.moveMessage("5:3:INBOX", {"Duplicates", "Duplicates", "Duplicates", ""}),
                std::runtime_error);
+}
+
+TEST(ImapMailProviderTests, SignsInWithPasswordAndUserName) {
+  email_cleaner::AccountSettings account{"icloud", "me@icloud.com", "imap", nlohmann::json::object()};
+  std::deque<Step> steps = {
+    {"", "* OK ready\r\n"},
+    {"A0001 CAPABILITY", "* CAPABILITY IMAP4rev1 UIDPLUS\r\nA0001 OK done\r\n"},
+    {"A0002 LOGIN \"me\" \"pa\\\"ss\"", "A0002 OK welcome\r\n"},
+    {"A0003 CAPABILITY", "* CAPABILITY IMAP4rev1 UIDPLUS MOVE\r\nA0003 OK done\r\n"},
+  };
+  email_cleaner::ImapMailProvider provider{account, {"imap.mail.me.com", 993, "me"},
+                                           email_cleaner::ImapMailProvider::passwordSignIn([] { return "pa\"ss"; }),
+                                           [&steps] { return std::make_unique<ScriptedTransport>(&steps); }};
+  EXPECT_EQ(provider.connect(), "me at imap.mail.me.com");
+  EXPECT_TRUE(steps.empty());
+}
+
+TEST(ImapMailProviderTests, ReportsRefusedPasswordWithoutShowingIt) {
+  email_cleaner::AccountSettings account{"icloud", "me@icloud.com", "imap", nlohmann::json::object()};
+  std::deque<Step> steps;
+  for (int attempt = 0; attempt < 2; ++attempt) {
+    // Each attempt is a new connection, so tags start again at A0001.
+    steps.push_back({"", "* OK ready\r\n"});
+    steps.push_back({"A0001 CAPABILITY", "* CAPABILITY IMAP4rev1\r\nA0001 OK done\r\n"});
+    steps.push_back({"A0002 LOGIN \"me\" \"secret\"", "A0002 NO [AUTHENTICATIONFAILED] bad\r\n"});
+    if (attempt == 0) {
+      steps.push_back({"A0003 LOGOUT", "* BYE\r\n"});
+    }
+  }
+  email_cleaner::ImapMailProvider provider{account, {"imap.mail.me.com", 993, "me"},
+                                           email_cleaner::ImapMailProvider::passwordSignIn([] { return "secret"; }),
+                                           [&steps] { return std::make_unique<ScriptedTransport>(&steps); }};
+  try {
+    provider.connect();
+    FAIL() << "connect should fail";
+  } catch (const std::runtime_error& error) {
+    EXPECT_EQ(std::string(error.what()).find("secret"), std::string::npos);
+    EXPECT_NE(std::string(error.what()).find("failed"), std::string::npos) << error.what();
+  }
 }

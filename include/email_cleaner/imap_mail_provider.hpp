@@ -17,16 +17,24 @@ namespace email_cleaner {
 struct ImapServerSettings {
   std::string host;
   int port = 993;
+  std::string userName;
 };
 
-// A mail account reached over IMAP with OAuth (XOAUTH2) sign-in. Outlook.com, Microsoft 365,
-// Gmail and iCloud all speak IMAP, so each vendor only differs in server and sign-in.
+// A mail account reached over IMAP. Outlook.com, Microsoft 365, Gmail and iCloud all speak IMAP,
+// so each vendor only differs in its server and how it signs in.
 class ImapMailProvider : public MailProvider {
 public:
   using TransportFactory = std::function<std::unique_ptr<LineTransport>()>;
+  // Signs in on a freshly opened connection. retrying is true on the second attempt after the
+  // server refused the first, so OAuth sign-in can fetch a new token.
+  using SignIn = std::function<void(ImapConnection& connection, const std::string& userName, bool retrying)>;
 
-  ImapMailProvider(const AccountSettings& account, ImapServerSettings serverSettings,
-                   AccessTokenSource& accessTokenSource, TransportFactory transportFactory);
+  ImapMailProvider(const AccountSettings& account, ImapServerSettings serverSettings, SignIn signIn,
+                   TransportFactory transportFactory);
+
+  // Sign-in methods for the constructor.
+  static SignIn oauthSignIn(AccessTokenSource& accessTokenSource);
+  static SignIn passwordSignIn(std::function<std::string()> passwordSource);
 
   const std::string& accountName() const override;
   std::string connect() override;
@@ -52,7 +60,7 @@ private:
     std::string fullMessage;
   };
 
-  void openSession(bool forceTokenRefresh);
+  void openSession(bool retrying);
   // Runs an operation, reconnecting once if the server dropped the connection.
   template <typename Operation>
   auto withReconnect(Operation operation) -> decltype(operation());
@@ -71,7 +79,7 @@ private:
 
   const AccountSettings& account;
   ImapServerSettings serverSettings;
-  AccessTokenSource& accessTokenSource;
+  SignIn signIn;
   TransportFactory transportFactory;
   std::unique_ptr<ImapConnection> connection;
   std::string selectedMailbox;

@@ -79,26 +79,42 @@ std::vector<ImapValue> tryParseImapValues(const std::string& response) {
 
 }  // namespace
 
-ImapMailProvider::ImapMailProvider(const AccountSettings& account, ImapServerSettings serverSettings,
-                                   AccessTokenSource& accessTokenSource, TransportFactory transportFactory)
+ImapMailProvider::ImapMailProvider(const AccountSettings& account, ImapServerSettings serverSettings, SignIn signIn,
+                                   TransportFactory transportFactory)
   : account(account),
     serverSettings(std::move(serverSettings)),
-    accessTokenSource(accessTokenSource),
-    transportFactory(std::move(transportFactory)) {}
+    signIn(std::move(signIn)),
+    transportFactory(std::move(transportFactory)) {
+  if (this->serverSettings.userName.empty()) {
+    this->serverSettings.userName = account.emailAddress;
+  }
+}
+
+ImapMailProvider::SignIn ImapMailProvider::oauthSignIn(AccessTokenSource& accessTokenSource) {
+  return [&accessTokenSource](ImapConnection& connection, const std::string& userName, bool retrying) {
+    connection.authenticateWithOauth(userName, accessTokenSource.accessToken(retrying));
+  };
+}
+
+ImapMailProvider::SignIn ImapMailProvider::passwordSignIn(std::function<std::string()> passwordSource) {
+  return [passwordSource = std::move(passwordSource)](ImapConnection& connection, const std::string& userName,
+                                                      bool) { connection.login(userName, passwordSource()); };
+}
 
 const std::string& ImapMailProvider::accountName() const {
   return account.name;
 }
 
-void ImapMailProvider::openSession(bool forceTokenRefresh) {
+void ImapMailProvider::openSession(bool retrying) {
   connection = std::make_unique<ImapConnection>(transportFactory());
   selectedMailbox.clear();
   connection->open(serverSettings.host, serverSettings.port);
   try {
-    connection->authenticateWithOauth(account.emailAddress, accessTokenSource.accessToken(forceTokenRefresh));
-  } catch (const ImapCommandError&) {
-    if (forceTokenRefresh) {
-      throw;
+    signIn(*connection, serverSettings.userName, retrying);
+  } catch (const ImapCommandError& error) {
+    if (retrying) {
+      throw std::runtime_error("Sign-in to \"" + account.name + "\" (" + serverSettings.userName + " at " +
+                               serverSettings.host + ") failed: " + error.what());
     }
     // A cached token may have expired; try once more with a fresh one.
     connection->close();
@@ -125,8 +141,8 @@ std::string ImapMailProvider::connect() {
     throw std::runtime_error("The IMAP server for \"" + account.name +
                              "\" supports neither MOVE nor UIDPLUS, so messages cannot be moved safely");
   }
-  // XOAUTH2 succeeds only for the address it was given, so this is the signed-in mailbox.
-  return account.emailAddress;
+  // Sign-in succeeds only for the user name it was given, so this is the signed-in mailbox.
+  return serverSettings.userName + " at " + serverSettings.host;
 }
 
 std::uint32_t ImapMailProvider::selectMailbox(const std::string& mailbox, bool readOnly) {

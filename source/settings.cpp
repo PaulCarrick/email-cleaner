@@ -115,6 +115,16 @@ Settings parseSettings(const std::string& jsonText) {
     requireCondition(accountNames.insert(account.name).second, "account name \"" + account.name + "\" is repeated");
     if (account.provider == "outlook") {
       usesMicrosoftSignIn = true;
+    } else if (account.provider == "imap") {
+      requireCondition(account.providerSettings.is_object() &&
+                         !account.providerSettings.value("host", std::string()).empty(),
+                       "account \"" + account.name + "\" uses provider imap and needs providerSettings.host");
+      requireCondition(!account.providerSettings.contains("password"),
+                       "account \"" + account.name +
+                         "\" has a password in the settings file; store it in the Keychain instead");
+    } else {
+      requireCondition(false, "account \"" + account.name + "\" has unknown provider \"" + account.provider +
+                                "\" (supported: outlook, imap)");
     }
   }
   requireCondition(accountNames.count(settings.masterAccount) == 1,

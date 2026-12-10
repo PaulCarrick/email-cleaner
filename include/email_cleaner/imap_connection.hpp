@@ -40,7 +40,8 @@ public:
   // Sends a command ending in a literal (such as APPEND), waiting for the server's go-ahead.
   ImapResult executeWithLiteral(const std::string& commandPrefix, const std::string& literal);
 
-  void authenticateWithOauth(const std::string& userAddress, const std::string& accessToken);
+  void authenticateWithOauth(const std::string& userName, const std::string& accessToken);
+  void login(const std::string& userName, const std::string& password);
 
   bool hasCapability(const std::string& capability) const;
 

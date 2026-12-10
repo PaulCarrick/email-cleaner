@@ -8,8 +8,9 @@ anything, and every move is logged so it can be undone.
 ## How it works
 
 1. Connects to every account in the settings file. Accounts are reached through **providers**,
-   one per vendor or platform. Today there is one: `outlook` (Outlook.com and Microsoft 365
-   over IMAP with Microsoft sign-in), which is what Outlook for Mac shows. Gmail, iCloud/Mac Mail
+   one per vendor or platform. Today there are two: `outlook` (Outlook.com and Microsoft 365
+   over IMAP with Microsoft sign-in), which is what Outlook for Mac shows, and `imap` (any IMAP
+   server with a password kept in the macOS Keychain). Gmail, iCloud/Mac Mail
    and others are added as new providers without changing the rest of the program
    (see `include/email_cleaner/mail_provider.hpp` and `source/provider_factory.cpp`).
 2. Reads every folder, including Sent and Drafts, except the ones in `excludedFolders`
@@ -101,7 +102,7 @@ Copy `config/settings.example.json` to `~/.config/email-cleaner/settings.json` a
 | Setting | Meaning |
 | --- | --- |
 | `masterAccount` | The `name` of the account whose copies are kept and that holds the duplicates folder. |
-| `accounts` | Each account's `name` (your label), `emailAddress` and `provider` (`outlook`). Optional `providerSettings` can override `host`, `port` and `scopes`. |
+| `accounts` | Each account's `name` (your label), `emailAddress`, `provider` and `providerSettings`. See [Account login details](#account-login-details). |
 | `duplicatesFolderName` | Folder in the master account that receives moved mail. Default `Duplicates`. |
 | `excludedFolders` | Folders that are not scanned, by name, path (`Archive/2019`), or special use (`\Trash`, `\Junk`, `\Sent`, `\Drafts`, `\All`). A top-level name also excludes its subfolders. |
 | `verificationCodeMaximumAgeDays` | Verification-code emails older than this are moved. Default 7. |
@@ -110,6 +111,51 @@ Copy `config/settings.example.json` to `~/.config/email-cleaner/settings.json` a
 | `microsoft` | `applicationClientIdentifier` from the app registration and `tenant` (`common`). |
 | `moveLogPath` | The move log used by `restore`. |
 | `tokenCacheDirectory` | Where sign-in refresh tokens are stored (owner-only permissions). |
+
+## Account login details
+
+Every account needs enough detail to log in to its IMAP server. Passwords and tokens are never
+written in the settings file.
+
+**Outlook.com and Microsoft 365** (`"provider": "outlook"`): the server defaults to
+`outlook.office365.com` port 993 and the user name to `emailAddress`. Sign-in uses Microsoft's
+browser sign-in, and the refresh token is cached in `tokenCacheDirectory`.
+
+```json
+{ "name": "primary", "emailAddress": "you@outlook.com", "provider": "outlook" }
+```
+
+**Any other IMAP server** (`"provider": "imap"`), such as iCloud or a mail host that uses an
+app-specific password:
+
+```json
+{
+  "name": "icloud",
+  "emailAddress": "you@icloud.com",
+  "provider": "imap",
+  "providerSettings": { "host": "imap.mail.me.com", "port": 993, "userName": "you@icloud.com" }
+}
+```
+
+The password comes from the macOS Keychain, stored as a generic password with service
+`email-cleaner` and the user name as the account. Add it once with:
+
+```bash
+security add-generic-password -s email-cleaner -a you@icloud.com -w
+```
+
+`security` prompts for the password, so it does not end up in your shell history.
+To read it from an environment variable instead, set `"passwordEnvironmentVariable": "ICLOUD_PASSWORD"`
+in `providerSettings`. `keychainService` changes the Keychain service name.
+
+| providerSettings | Meaning |
+| --- | --- |
+| `host` | IMAP server (required for `imap`). |
+| `port` | IMAP over TLS port. Default 993. |
+| `userName` | Login name. Default `emailAddress`. |
+| `keychainService` | Keychain service holding the password (`imap` only). Default `email-cleaner`. |
+| `passwordEnvironmentVariable` | Read the password from this environment variable instead (`imap` only). |
+| `scopes` | OAuth scopes (`outlook` only). |
 
 ## Running
 

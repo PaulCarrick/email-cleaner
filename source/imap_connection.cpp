@@ -105,7 +105,12 @@ ImapResult ImapConnection::execute(const std::string& command) {
   ImapResult result = collectResult(tag, nullptr);
   if (toLowerCase(result.status) != "ok") {
     // Keep tokens out of error messages.
-    const std::string shownCommand = command.rfind("AUTHENTICATE", 0) == 0 ? "AUTHENTICATE" : command;
+    std::string shownCommand = command;
+    for (const char* secretCommand : {"AUTHENTICATE", "LOGIN"}) {
+      if (command.rfind(secretCommand, 0) == 0) {
+        shownCommand = secretCommand;
+      }
+    }
     throw ImapCommandError("IMAP command \"" + shownCommand + "\" failed: " + result.status + " " + result.text);
   }
   return result;
@@ -121,9 +126,17 @@ ImapResult ImapConnection::executeWithLiteral(const std::string& commandPrefix, 
   return result;
 }
 
-void ImapConnection::authenticateWithOauth(const std::string& userAddress, const std::string& accessToken) {
-  const std::string initialResponse = "user=" + userAddress + "\x01" + "auth=Bearer " + accessToken + "\x01\x01";
+void ImapConnection::authenticateWithOauth(const std::string& userName, const std::string& accessToken) {
+  const std::string initialResponse = "user=" + userName + "\x01" + "auth=Bearer " + accessToken + "\x01\x01";
   execute("AUTHENTICATE XOAUTH2 " + encodeBase64(initialResponse));
+  refreshCapabilities();
+}
+
+void ImapConnection::login(const std::string& userName, const std::string& password) {
+  if (hasCapability("LOGINDISABLED")) {
+    throw ImapCommandError("The server does not allow password sign-in");
+  }
+  execute("LOGIN " + quoteImapString(userName) + " " + quoteImapString(password));
   refreshCapabilities();
 }
 

@@ -54,7 +54,7 @@ public:
 class ScriptedTransport : public email_cleaner::LineTransport {
 public:
   struct Step {
-    std::string expectedWrite;  // empty: the step only produces server output
+    std::string expectedWrite;  // empty: server output sent when the connection opens (the greeting)
     std::string serverOutput;   // raw bytes, lines ending in CRLF
   };
 
@@ -82,7 +82,6 @@ public:
       }
       buffer += steps->front().serverOutput;
       steps->pop_front();
-      feedReadySteps();
     }
   }
 
