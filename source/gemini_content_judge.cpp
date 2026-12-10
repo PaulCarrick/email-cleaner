@@ -9,6 +9,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "email_cleaner/keychain.hpp"
 #include "email_cleaner/time_utilities.hpp"
 
 namespace email_cleaner {
@@ -49,11 +50,15 @@ const char* verificationInstructions =
 GeminiContentJudge::GeminiContentJudge(const HttpClient& httpClient, const GeminiSettings& settings)
   : httpClient(httpClient), settings(settings) {
   const char* key = std::getenv(settings.apiKeyEnvironmentVariable.c_str());
-  if (key == nullptr || *key == '\0') {
-    throw std::runtime_error("Gemini is enabled but the environment variable " + settings.apiKeyEnvironmentVariable +
-                             " holding the API key is not set");
+  if (key != nullptr && *key != '\0') {
+    apiKey = key;
+  } else {
+    apiKey = readPasswordFromKeychainIfPresent(geminiKeychainService, geminiKeychainAccount);
   }
-  apiKey = key;
+  if (apiKey.empty()) {
+    throw std::runtime_error("Gemini is enabled but no API key was found in the environment variable " +
+                             settings.apiKeyEnvironmentVariable + " or the Keychain");
+  }
 }
 
 std::string GeminiContentJudge::describeMessage(const EmailMessage& message, std::size_t maximumCharacters) {

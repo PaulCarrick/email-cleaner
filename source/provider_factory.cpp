@@ -52,11 +52,20 @@ std::function<std::string()> passwordSourceFor(const AccountSettings& account, c
       return std::string(password);
     };
   }
-  const std::string service = account.providerSettings.value("keychainService", std::string(defaultKeychainService));
-  return [service, userName = server.userName] { return readPasswordFromKeychain(service, userName); };
+  const auto location = keychainLocationForAccount(account);
+  (void)server;
+  return [location] { return readPasswordFromKeychain(location.service, location.account); };
 }
 
 }  // namespace
+
+KeychainLocation keychainLocationForAccount(const AccountSettings& account) {
+  if (account.provider == "outlook") {
+    return {MicrosoftAuthenticator::keychainService, account.emailAddress};
+  }
+  return {account.providerSettings.value("keychainService", std::string(defaultKeychainService)),
+          account.providerSettings.value("userName", account.emailAddress)};
+}
 
 std::unique_ptr<MailProvider> createMailProvider(const HttpClient& httpClient, const Settings& settings,
                                                  const AccountSettings& account) {

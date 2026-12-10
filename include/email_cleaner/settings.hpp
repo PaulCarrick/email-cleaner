@@ -22,6 +22,10 @@ struct MicrosoftSettings {
   std::string tenant = "common";
 };
 
+// Where the Gemini API key is kept in the macOS Keychain when no environment variable is set.
+inline constexpr const char* geminiKeychainService = "email-cleaner-gemini";
+inline constexpr const char* geminiKeychainAccount = "api-key";
+
 struct GeminiSettings {
   bool enabled = false;
   std::string model = "gemini-flash-latest";

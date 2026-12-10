@@ -43,3 +43,22 @@ TEST(MoveJournalTests, MissingJournalHasNothingPending) {
   email_cleaner::MoveJournal journal(temporaryJournalPath("missing"));
   EXPECT_TRUE(journal.pendingMoves("").empty());
 }
+
+TEST(MoveJournalTests, SummarizesRunsNewestFirst) {
+  const auto path = temporaryJournalPath("summary");
+  email_cleaner::MoveJournal journal(path);
+  for (const auto& [record, run] : std::vector<std::pair<std::string, std::string>>{
+         {"a-1", "a"}, {"a-2", "a"}, {"b-1", "b"}}) {
+    email_cleaner::MoveRecord move;
+    move.recordIdentifier = record;
+    move.runIdentifier = run;
+    journal.recordMove(move);
+  }
+  journal.recordRestore("a-2");
+  const auto runs = journal.summarizeRuns();
+  ASSERT_EQ(runs.size(), 2u);
+  EXPECT_EQ(runs[0].runIdentifier, "b");
+  EXPECT_EQ(runs[1].movedCount, 2u);
+  EXPECT_EQ(runs[1].restoredCount, 1u);
+  std::filesystem::remove(path);
+}

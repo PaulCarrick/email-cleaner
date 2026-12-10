@@ -1,5 +1,6 @@
 #include "email_cleaner/move_journal.hpp"
 
+#include <algorithm>
 #include <fstream>
 #include <map>
 #include <set>
@@ -109,6 +110,42 @@ std::vector<MoveRecord> MoveJournal::pendingMoves(const std::string& runIdentifi
     }
   }
   return pending;
+}
+
+}  // namespace email_cleaner
+
+namespace email_cleaner {
+
+std::vector<RunSummary> MoveJournal::summarizeRuns() const {
+  std::ifstream stream(journalPath);
+  std::vector<RunSummary> runs;
+  std::map<std::string, std::size_t> runIndexByIdentifier;
+  std::map<std::string, std::string> runByRecord;
+  std::string line;
+  while (std::getline(stream, line)) {
+    const auto document = nlohmann::json::parse(line, nullptr, false);
+    if (!document.is_object()) {
+      continue;
+    }
+    const std::string event = document.value("event", std::string());
+    const std::string recordIdentifier = document.value("recordIdentifier", std::string());
+    if (event == "move") {
+      const std::string runIdentifier = document.value("runIdentifier", std::string());
+      auto [iterator, inserted] = runIndexByIdentifier.emplace(runIdentifier, runs.size());
+      if (inserted) {
+        runs.push_back(RunSummary{runIdentifier, 0, 0});
+      }
+      ++runs[iterator->second].movedCount;
+      runByRecord[recordIdentifier] = runIdentifier;
+    } else if (event == "restore") {
+      const auto run = runByRecord.find(recordIdentifier);
+      if (run != runByRecord.end()) {
+        ++runs[runIndexByIdentifier.at(run->second)].restoredCount;
+      }
+    }
+  }
+  std::reverse(runs.begin(), runs.end());
+  return runs;
 }
 
 }  // namespace email_cleaner

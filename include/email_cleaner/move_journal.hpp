@@ -28,6 +28,12 @@ struct MoveRecord {
   std::string originalParkedMessageIdentifier;
 };
 
+struct RunSummary {
+  std::string runIdentifier;
+  std::size_t movedCount = 0;
+  std::size_t restoredCount = 0;
+};
+
 // Append-only JSON Lines log of moves and restores. Each line is one event, so a crash
 // never loses earlier entries.
 class MoveJournal {
@@ -39,6 +45,9 @@ public:
 
   // Returns moves that have not been restored yet, oldest first, optionally limited to one run.
   std::vector<MoveRecord> pendingMoves(const std::string& runIdentifier) const;
+
+  // One summary per run, newest first.
+  std::vector<RunSummary> summarizeRuns() const;
 
 private:
   void appendLine(const std::string& line);
