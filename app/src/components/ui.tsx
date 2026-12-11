@@ -151,6 +151,7 @@ const iconPaths: Record<string, string> = {
   rules: "M4 6h16M4 12h10M4 18h6M17 15l2 2 4-4",
   sparkle: "M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Zm7 12 .8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z",
   play: "M7 4.5v15l12-7.5-12-7.5Z",
+  pause: "M8 5v14M16 5v14",
   plus: "M12 5v14M5 12h14",
   chevron: "M9 6l6 6-6 6",
   check: "M5 12.5l4.5 4.5L19 7",

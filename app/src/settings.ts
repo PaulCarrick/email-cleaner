@@ -40,6 +40,8 @@ export interface Settings {
   microsoft: { applicationClientIdentifier: string; tenant: string };
   google: { applicationClientIdentifier: string };
   moveLogPath: string;
+  batchWindow: "day" | "week" | "month";
+  resultsPerPage: number;
   [key: string]: unknown;
 }
 
@@ -135,6 +137,8 @@ export function createDefaultSettings(): Settings {
     microsoft: { applicationClientIdentifier: "", tenant: "common" },
     google: { applicationClientIdentifier: "" },
     moveLogPath: "~/.config/email-cleaner/move-log.jsonl",
+    batchWindow: "week",
+    resultsPerPage: 20,
   };
 }
 

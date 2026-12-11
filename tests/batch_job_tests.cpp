@@ -1,0 +1,117 @@
+#include <filesystem>
+
+#include <gtest/gtest.h>
+
+#include "email_cleaner/batch_job.hpp"
+#include "test_helpers.hpp"
+
+namespace {
+
+const auto thursdayNoon = email_cleaner::parseIsoTimestamp("2026-12-10T12:00:00Z");
+
+struct BatchFixture {
+  std::filesystem::path directory;
+  email_cleaner::Settings settings;
+  FakeMailProvider* master = nullptr;
+  FakeMailProvider* other = nullptr;
+  std::unique_ptr<FakeMailProvider> masterOwner = std::make_unique<FakeMailProvider>("master");
+  std::unique_ptr<FakeMailProvider> otherOwner = std::make_unique<FakeMailProvider>("other");
+
+  explicit BatchFixture(const std::string& name)
+    : directory(std::filesystem::temp_directory_path() / ("email-cleaner-batch-" + name)) {
+    std::filesystem::remove_all(directory);
+    settings.masterAccount = "master";
+    settings.accounts = {{"master", "master@example.com", "imap", {}}, {"other", "other@example.com", "imap", {}}};
+    settings.moveLogPath = directory / "move-log.jsonl";
+    settings.batchWindow = "week";
+    settings.verificationPhrases = {"verification code"};
+    master = masterOwner.get();
+    other = otherOwner.get();
+    // This week, and two weeks back.
+    master->addScannable("INBOX", makeMessage("", "", "2026-12-09T12:00:00Z", "Hi", "Same body this week"));
+    other->addScannable("INBOX", makeMessage("", "", "2026-12-09T12:05:00Z", "Hi", "Same body this week"));
+    master->addScannable("INBOX", makeMessage("", "", "2026-11-25T12:00:00Z", "Old", "Same body earlier"));
+    master->addScannable("INBOX", makeMessage("", "", "2026-11-25T13:00:00Z", "Old", "Same body earlier"));
+    other->addScannable("INBOX", makeMessage("", "", "2026-11-26T12:00:00Z", "Your verification code", "123456"));
+  }
+
+  ~BatchFixture() { std::filesystem::remove_all(directory); }
+
+  email_cleaner::BatchJob makeJob(email_cleaner::BatchMode mode) {
+    return email_cleaner::BatchJob(
+      settings, mode,
+      [this](std::ostream&) {
+        std::map<std::string, std::unique_ptr<email_cleaner::MailProvider>> providers;
+        if (masterOwner) providers["master"] = std::move(masterOwner);
+        if (otherOwner) providers["other"] = std::move(otherOwner);
+        return providers;
+      },
+      nullptr, thursdayNoon);
+  }
+};
+
+}  // namespace
+
+TEST(BatchJobTests, CleanMovesWindowByWindowAndRecordsFinishedWindows) {
+  BatchFixture fixture("clean");
+  auto job = fixture.makeJob(email_cleaner::BatchMode::Clean);
+  job.run();
+  const auto status = job.status();
+  EXPECT_EQ(status["state"], "finished");
+  EXPECT_EQ(status["duplicateGroups"], 2);
+  EXPECT_EQ(status["verificationCodes"], 1);
+  EXPECT_EQ(status["movedCount"], 3);
+  EXPECT_EQ(fixture.master->countIn("Duplicates"), 3u);  // Two duplicate copies and the code, copied from "other".
+
+  // Finished past windows are remembered; the window holding today is not.
+  email_cleaner::ProcessedRanges ranges(fixture.directory / "processed-ranges.json");
+  const auto thisWeek = email_cleaner::windowContaining(thursdayNoon, email_cleaner::WindowSize::Week);
+  EXPECT_FALSE(ranges.covers(thisWeek));
+  EXPECT_TRUE(ranges.covers(email_cleaner::windowBefore(thisWeek, email_cleaner::WindowSize::Week)));
+
+  const auto page = job.results(0, 2);
+  EXPECT_EQ(page["total"], 3);
+  EXPECT_EQ(page["entries"].size(), 2u);
+  EXPECT_EQ(page["entries"][0]["status"], "moved");
+}
+
+TEST(BatchJobTests, PreviewMovesNothingUntilAsked) {
+  BatchFixture fixture("preview");
+  auto job = fixture.makeJob(email_cleaner::BatchMode::Preview);
+  job.run();
+  EXPECT_EQ(job.status()["waitingToMove"], 3);
+  EXPECT_EQ(fixture.master->countIn("Duplicates"), 0u);
+  EXPECT_FALSE(email_cleaner::ProcessedRanges(fixture.directory / "processed-ranges.json").covers(
+    email_cleaner::windowBefore(email_cleaner::windowContaining(thursdayNoon, email_cleaner::WindowSize::Week),
+                                email_cleaner::WindowSize::Week)));
+
+  job.moveFound();
+  EXPECT_EQ(job.status()["movedCount"], 3);
+  EXPECT_EQ(job.status()["waitingToMove"], 0);
+  EXPECT_EQ(fixture.master->countIn("Duplicates"), 3u);
+}
+
+TEST(BatchJobTests, LaterRunsSkipProcessedWindows) {
+  BatchFixture fixture("skip");
+  const auto thisWeek = email_cleaner::windowContaining(thursdayNoon, email_cleaner::WindowSize::Week);
+  email_cleaner::ProcessedRanges ranges(fixture.directory / "processed-ranges.json");
+  auto earlier = email_cleaner::windowBefore(thisWeek, email_cleaner::WindowSize::Week);
+  ranges.add(earlier);
+  ranges.add(email_cleaner::windowBefore(earlier, email_cleaner::WindowSize::Week));
+
+  auto job = fixture.makeJob(email_cleaner::BatchMode::Preview);
+  job.run();
+  const auto status = job.status();
+  EXPECT_EQ(status["windowsSkipped"], 2);
+  EXPECT_EQ(status["duplicateGroups"], 1);  // Only this week's.
+  EXPECT_EQ(status["verificationCodes"], 0);
+}
+
+TEST(BatchJobTests, PauseStopsBeforeTheNextWindow) {
+  BatchFixture fixture("pause");
+  auto job = fixture.makeJob(email_cleaner::BatchMode::Clean);
+  job.requestPause();
+  job.run();
+  EXPECT_EQ(job.status()["state"], "paused");
+  EXPECT_EQ(job.status()["windowsScanned"], 0);
+}

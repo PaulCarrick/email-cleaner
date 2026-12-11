@@ -7,6 +7,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "email_cleaner/background_service.hpp"
 #include "email_cleaner/google_authenticator.hpp"
 #include "email_cleaner/http_client.hpp"
 #include "email_cleaner/keychain.hpp"
@@ -24,6 +25,7 @@ void printUsage() {
                "  email-cleaner [clean] [--settings PATH]\n"
                "  email-cleaner preview [--settings PATH]\n"
                "  email-cleaner clean --from-preview [--settings PATH]\n"
+               "  email-cleaner serve [--settings PATH]\n"
                "  email-cleaner restore [--run RUN_IDENTIFIER] [--settings PATH]\n"
                "  email-cleaner list-runs [--settings PATH]\n"
                "  email-cleaner check-settings [--settings PATH]\n"
@@ -41,7 +43,8 @@ void printUsage() {
                "set-secret reads a password (or a Gemini API key) from standard input and stores it\n"
                "in the macOS Keychain; empty input removes it. For an Outlook account it removes the\n"
                "saved sign-in, so the next run signs in again. list-runs, test-connection and\n"
-               "secret-status print JSON for the settings app.\n"
+               "secret-status print JSON for the settings app. serve runs the background service\n"
+               "that the app uses for batch runs, window by window from today back.\n"
                "\n"
                "  --settings PATH  Settings file (default: ~/.config/email-cleaner/settings.json)\n";
 }
@@ -56,7 +59,7 @@ struct CommandLine {
   bool fromPreview = false;
 };
 
-const std::vector<std::string> knownCommands = {"clean", "preview",          "restore",         "list-runs",  "check-settings",
+const std::vector<std::string> knownCommands = {"clean", "preview", "serve",          "restore",         "list-runs",  "check-settings",
                                                 "test-connection", "set-secret",     "secret-status"};
 
 bool parseCommandLine(int argumentCount, char* argumentValues[], CommandLine& commandLine) {
@@ -174,6 +177,10 @@ int main(int argumentCount, char* argumentValues[]) {
   }
 
   try {
+    if (commandLine.command == "serve") {
+      // The background service reads the settings again for every run.
+      return email_cleaner::BackgroundService(email_cleaner::expandHomeDirectory(commandLine.settingsPath)).serve();
+    }
     const auto settings =
       email_cleaner::loadSettingsFromFile(email_cleaner::expandHomeDirectory(commandLine.settingsPath));
     if (commandLine.command == "check-settings") {

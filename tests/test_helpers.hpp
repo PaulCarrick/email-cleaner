@@ -147,6 +147,41 @@ public:
   std::string connect() override { return name + "@example.com"; }
   std::vector<email_cleaner::MailFolder> listFolders() override { return folderList; }
   std::vector<email_cleaner::EmailMessage> listMessages(const email_cleaner::MailFolder&) override { return {}; }
+  // Messages that scans can find, kept until they are moved out of their folder.
+  std::vector<email_cleaner::EmailMessage> scannable;
+
+  std::string addScannable(const std::string& folderIdentifier, email_cleaner::EmailMessage message) {
+    message.identifier = addMessage(folderIdentifier, "raw " + message.subject);
+    message.accountName = name;
+    message.folderIdentifier = folderIdentifier;
+    message.folderPath = folderIdentifier;
+    scannable.push_back(message);
+    return message.identifier;
+  }
+
+  std::vector<email_cleaner::EmailMessage> listMessagesBetween(const email_cleaner::MailFolder& folder,
+                                                               std::chrono::sys_seconds start,
+                                                               std::chrono::sys_seconds end) override {
+    std::vector<email_cleaner::EmailMessage> found;
+    for (const auto& message : scannable) {
+      const auto stored = messages.find(message.identifier);
+      if (stored != messages.end() && stored->second.folderIdentifier == folder.identifier &&
+          start <= message.receivedTime && message.receivedTime < end) {
+        found.push_back(message);
+      }
+    }
+    return found;
+  }
+
+  std::optional<std::chrono::sys_seconds> oldestMessageTime(const email_cleaner::MailFolder& folder) override {
+    std::optional<std::chrono::sys_seconds> oldest;
+    for (const auto& message : scannable) {
+      if (message.folderIdentifier == folder.identifier && (!oldest || message.receivedTime < *oldest)) {
+        oldest = message.receivedTime;
+      }
+    }
+    return oldest;
+  }
 
   email_cleaner::MailFolder ensureTopLevelFolder(const std::string& displayName) override {
     for (const auto& folder : folderList) {

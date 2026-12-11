@@ -4,6 +4,7 @@
 #include <sstream>
 #include <utility>
 
+#include "email_cleaner/date_windows.hpp"
 #include "email_cleaner/mime_parser.hpp"
 #include "email_cleaner/text_utilities.hpp"
 
@@ -155,9 +156,14 @@ std::uint32_t ImapMailProvider::selectMailbox(const std::string& mailbox, bool r
   selectedMailbox.clear();
   const auto result = connection->execute(std::string(readOnly ? "EXAMINE " : "SELECT ") + quoteImapString(mailbox));
   std::uint32_t validity = 0;
+  selectedMessageCount = 0;
   for (const auto& response : result.untaggedResponses) {
     if (const auto code = findResponseCode(response, "UIDVALIDITY")) {
       validity = static_cast<std::uint32_t>(std::stoul(*code));
+    }
+    const auto values = tryParseImapValues(response);
+    if (values.size() == 3 && values[2].isAtom("EXISTS")) {
+      selectedMessageCount = static_cast<std::size_t>(std::stoul(values[1].text));
     }
   }
   selectedMailbox = mailbox;
@@ -301,10 +307,11 @@ std::vector<MailFolder> ImapMailProvider::listFolders() {
   return withReconnect([this] { return folders(); });
 }
 
-std::vector<EmailMessage> ImapMailProvider::listMessages(const MailFolder& folder) {
+std::vector<EmailMessage> ImapMailProvider::listMatchingMessages(const MailFolder& folder,
+                                                                const std::string& searchCriteria) {
   return withReconnect([&] {
     const std::uint32_t validity = selectMailbox(folder.identifier, true);
-    const auto uniqueIdentifiers = searchUniqueIdentifiers("ALL");
+    const auto uniqueIdentifiers = searchUniqueIdentifiers(searchCriteria);
     const char* fetchItems = connection->hasCapability("X-GM-EXT-1") ? gmailScanFetchItems : scanFetchItems;
     std::vector<EmailMessage> messages;
     for (std::size_t begin = 0; begin < uniqueIdentifiers.size(); begin += fetchBatchSize) {
@@ -314,6 +321,46 @@ std::vector<EmailMessage> ImapMailProvider::listMessages(const MailFolder& folde
       }
     }
     return messages;
+  });
+}
+
+std::vector<EmailMessage> ImapMailProvider::listMessages(const MailFolder& folder) {
+  return listMatchingMessages(folder, "ALL");
+}
+
+std::vector<EmailMessage> ImapMailProvider::listMessagesBetween(const MailFolder& folder,
+                                                                std::chrono::sys_seconds start,
+                                                                std::chrono::sys_seconds end) {
+  return listMatchingMessages(folder, "SINCE " + formatImapSearchDate(start) + " BEFORE " + formatImapSearchDate(end));
+}
+
+std::optional<std::chrono::sys_seconds> ImapMailProvider::oldestMessageTime(const MailFolder& folder) {
+  return withReconnect([&]() -> std::optional<std::chrono::sys_seconds> {
+    // Reselect so the message count is current.
+    selectedMailbox.clear();
+    selectMailbox(folder.identifier, true);
+    if (selectedMessageCount == 0) {
+      return std::nullopt;
+    }
+    // Sequence number 1 is the message that arrived in the folder first; INTERNALDATE is when.
+    const auto result = connection->execute("FETCH 1 (INTERNALDATE)");
+    std::optional<std::chrono::sys_seconds> oldest;
+    for (const auto& response : result.untaggedResponses) {
+      const auto values = tryParseImapValues(response);
+      if (values.size() < 4 || !values[2].isAtom("FETCH") || values[3].kind != ImapValue::Kind::List) {
+        continue;
+      }
+      const auto& attributes = values[3].items;
+      for (std::size_t index = 0; index + 1 < attributes.size(); index += 2) {
+        if (attributes[index].isAtom("INTERNALDATE")) {
+          const auto time = parseInternalDate(attributes[index + 1].text);
+          if (!oldest || time < *oldest) {
+            oldest = time;
+          }
+        }
+      }
+    }
+    return oldest;
   });
 }
 

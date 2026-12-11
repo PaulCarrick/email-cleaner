@@ -11,6 +11,17 @@
 
 namespace email_cleaner {
 
+// One row of a preview: a group of duplicates or one old verification-code email, with the
+// indexes of the actions (into the list it was built from) that moving it would carry out.
+struct PreviewEntry {
+  std::string kind;  // "duplicate" or "verificationCode"
+  nlohmann::json details;
+  std::vector<std::size_t> actionIndexes;
+};
+
+std::vector<PreviewEntry> buildPreviewEntries(const std::vector<CleanupAction>& actions,
+                                              const std::vector<EmailMessage>& messages, const Settings& settings);
+
 // What a preview shows: each group of duplicates (the accounts involved, the first lines of the
 // body, and the sender and subject of every copy, marking the one that is kept) and the old
 // verification-code emails. Messages are matched to accounts by name; addresses come from settings.
