@@ -8,7 +8,8 @@
 
 namespace email_cleaner {
 
-// Finds emails whose contents (subject and body) are the same, in any account or folder.
+// Finds emails whose readable bodies are the same, in any account or folder. Sender, subject and
+// date are not compared.
 class DuplicateFinder {
 public:
   // The judge is optional; without one only exact content matches count.

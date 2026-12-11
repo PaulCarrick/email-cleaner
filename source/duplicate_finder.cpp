@@ -7,6 +7,7 @@
 #include <tuple>
 #include <utility>
 
+#include "email_cleaner/body_similarity.hpp"
 #include "email_cleaner/text_utilities.hpp"
 
 namespace email_cleaner {
@@ -39,8 +40,9 @@ private:
   std::vector<std::size_t> parents;
 };
 
+// Only the readable body counts: sender, subject and date do not.
 std::uint64_t computeContentKey(const EmailMessage& message) {
-  return computeStableHash(normalizeWhitespace(message.subject) + '\n' + normalizeWhitespace(message.bodyText));
+  return computeStableHash(normalizeWhitespace(message.bodyText));
 }
 
 bool hasComparableContent(const EmailMessage& message) {
@@ -66,7 +68,7 @@ bool DuplicateFinder::isPreferredKeeper(const EmailMessage& candidate, const Ema
 std::vector<CleanupAction> DuplicateFinder::findDuplicates(const std::vector<EmailMessage>& messages) const {
   DisjointSets groups(messages.size());
 
-  // Rule 1: identical contents (subject and body, ignoring case and whitespace).
+  // Rule 1: identical bodies, ignoring case and whitespace.
   std::map<std::uint64_t, std::vector<std::size_t>> indexesByContentKey;
   for (std::size_t index = 0; index < messages.size(); ++index) {
     if (hasComparableContent(messages[index])) {
@@ -79,29 +81,37 @@ std::vector<CleanupAction> DuplicateFinder::findDuplicates(const std::vector<Ema
     }
   }
 
-  // Rule 2: emails with the same subject but slightly different bodies (tracking links, names)
-  // are compared by the judge. One representative of each distinct content is sent.
+  // Rule 2: bodies that look alike but are not identical (tracking links, names, footers) are
+  // found on this computer, and only those are sent to the judge, one representative per body.
   if (contentJudge != nullptr) {
-    std::map<std::string, std::vector<std::size_t>> representativesBySubject;
+    std::vector<std::size_t> representatives;
+    std::vector<std::string> bodies;
     for (const auto& [contentKey, indexes] : indexesByContentKey) {
-      const std::string subject = normalizeWhitespace(messages[indexes.front()].subject);
-      if (!subject.empty()) {
-        representativesBySubject[subject].push_back(indexes.front());
-      }
+      representatives.push_back(indexes.front());
+      bodies.push_back(messages[indexes.front()].bodyText);
     }
-    for (const auto& [subject, representatives] : representativesBySubject) {
-      for (std::size_t begin = 0; begin + 1 < representatives.size(); begin += maximumVariantsPerRequest) {
-        const std::size_t end = std::min(begin + maximumVariantsPerRequest, representatives.size());
-        std::vector<EmailMessage> variants;
-        for (std::size_t position = begin; position < end; ++position) {
-          variants.push_back(messages[representatives[position]]);
-        }
-        if (variants.size() < 2) {
+    DisjointSets lookAlikes(representatives.size());
+    for (const auto& [first, second] : BodySimilarity().findSimilarPairs(bodies)) {
+      lookAlikes.join(first, second);
+    }
+    std::map<std::size_t, std::vector<std::size_t>> positionsByRoot;
+    for (std::size_t position = 0; position < representatives.size(); ++position) {
+      positionsByRoot[lookAlikes.findRoot(position)].push_back(position);
+    }
+    for (const auto& [root, positions] : positionsByRoot) {
+      for (std::size_t begin = 0; begin + 1 < positions.size(); begin += maximumVariantsPerRequest) {
+        const std::size_t end = std::min(begin + maximumVariantsPerRequest, positions.size());
+        if (end - begin < 2) {
           continue;
         }
+        std::vector<EmailMessage> variants;
+        for (std::size_t offset = begin; offset < end; ++offset) {
+          variants.push_back(messages[representatives[positions[offset]]]);
+        }
         for (const auto& sameGroup : contentJudge->groupSameContent(variants)) {
-          for (std::size_t position = 1; position < sameGroup.size(); ++position) {
-            groups.join(representatives[begin + sameGroup[position]], representatives[begin + sameGroup.front()]);
+          for (std::size_t member = 1; member < sameGroup.size(); ++member) {
+            groups.join(representatives[positions[begin + sameGroup[member]]],
+                        representatives[positions[begin + sameGroup.front()]]);
           }
         }
       }

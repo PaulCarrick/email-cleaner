@@ -17,10 +17,11 @@ anything, and every move is logged so it can be undone.
 2. Reads every folder, including Sent and Drafts, except the ones in `excludedFolders`
    (Deleted Items and Junk by default). The duplicates folder and each account's deleted-items
    folder are always skipped.
-3. Finds duplicates by **content only**: two emails are duplicates when their subject and body
-   are the same, ignoring case and whitespace. When Gemini is enabled, emails with the same subject
-   but slightly different bodies (tracking links, recipient names, footers) are sent to Gemini,
-   which decides whether they are the same email.
+3. Finds duplicates by **body only**: two emails are duplicates when their readable bodies are the
+   same, ignoring case and whitespace, even if the sender, subject and date differ. When Gemini is
+   enabled, bodies that look alike but differ slightly (tracking links, recipient names, footers)
+   are found on your computer by comparing their three-word phrases, and only those bodies (no
+   headers) are sent to Gemini, which decides whether they are the same.
 4. In each group of duplicates the copy in the master account is kept. When no copy is in the
    master account, the oldest copy is kept.
 5. Finds verification-code emails older than `verificationCodeMaximumAgeDays`. An email must
@@ -144,8 +145,9 @@ export GEMINI_API_KEY=your-key
 ```
 
 Set `gemini.enabled` to `false` to use exact content matching and the phrase list only.
-Email contents (subject, sender, date and up to `maximumCharactersPerMessage` characters of body)
-are sent to Google when Gemini is enabled.
+When Gemini is enabled, it receives look-alike bodies (up to `maximumCharactersPerMessage`
+characters each, no headers) for duplicate checks, and for verification-code checks the sender
+address, subject, date and body of old emails that contain a code phrase.
 
 ## Settings
 

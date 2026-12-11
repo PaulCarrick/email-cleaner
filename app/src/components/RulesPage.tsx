@@ -17,7 +17,8 @@ export function RulesPage(props: { settings: Settings; onChange: (settings: Sett
       <section className="card">
         <h2 className="card-title">Duplicates</h2>
         <p className="card-description">
-          Emails with the same subject and body are duplicates, in any account or folder. The master account's copy is
+          Emails with the same body are duplicates, in any account or folder, even when the sender, subject and date
+          differ. The master account's copy is
           kept; otherwise the oldest copy is kept.
         </p>
         <TextField

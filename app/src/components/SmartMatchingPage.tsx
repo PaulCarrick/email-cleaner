@@ -25,7 +25,7 @@ export function SmartMatchingPage(props: {
       <section className="card">
         <Toggle
           label="Use Gemini"
-          description="Compares emails with the same subject whose bodies differ only in things like tracking links or your name, and confirms which emails are really verification codes."
+          description="Compares email bodies that look alike but differ in small things like tracking links or your name, and confirms which emails are really verification codes."
           checked={gemini.enabled}
           onChange={(enabled) => setGemini({ enabled })}
         />
@@ -53,8 +53,8 @@ export function SmartMatchingPage(props: {
           onChange={props.onKeyChange}
         />
         <div className="notice">
-          With smart matching on, the subject, sender, date and the start of the body of the emails being compared are
-          sent to Google.
+          With smart matching on, Google receives the body text of look-alike emails (no headers), and the sender,
+          subject, date and body of old emails that contain a verification-code phrase.
         </div>
         <Disclosure title="Advanced">
           <div className="field-grid">
