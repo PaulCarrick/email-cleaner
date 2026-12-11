@@ -17,6 +17,7 @@ import {
 } from "./engine";
 import {
   createDefaultSettings,
+  findMigratedAccounts,
   findSettingsProblems,
   makeAccountName,
   normalizeSettings,
@@ -45,6 +46,7 @@ export default function App() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [savedMessage, setSavedMessage] = useState(false);
+  const [migratedAccounts, setMigratedAccounts] = useState<string[]>([]);
 
   const refreshSecretStatus = () => fetchSecretStatus().then(setSecretStatus).catch(() => undefined);
 
@@ -52,10 +54,22 @@ export default function App() {
     settingsLocation().then(setLocation);
     readSettingsText()
       .then((text) => {
-        const loaded = normalizeSettings(text ? JSON.parse(text) : {});
-        setSavedSettings(loaded);
-        setSettings(loaded);
-        if (text) refreshSecretStatus();
+        const raw = text ? JSON.parse(text) : {};
+        // The saved state is the file as it is; the draft has any upgrades, so they show as
+        // unsaved changes and reach the engine only when saved.
+        setSavedSettings(normalizeSettings(raw, false));
+        setSettings(normalizeSettings(raw));
+        const migrated = findMigratedAccounts(raw);
+        setMigratedAccounts(migrated);
+        if (text) {
+          fetchSecretStatus()
+            .then((status) => {
+              // A migrated account's old password says nothing about its new sign-in.
+              for (const name of migrated) status.accounts[name] = false;
+              setSecretStatus(status);
+            })
+            .catch(() => undefined);
+        }
       })
       .catch((error) => setSaveError(`Cannot read the settings: ${error}`));
   }, []);
@@ -114,6 +128,7 @@ export default function App() {
       setPendingPasswords({});
       setPendingGeminiKey("");
       setPendingGoogleClientSecret("");
+      setMigratedAccounts([]);
       await refreshSecretStatus();
       setSavedMessage(true);
       setTimeout(() => setSavedMessage(false), 2500);
@@ -186,6 +201,13 @@ export default function App() {
                 <span className="text-success">
                   <Icon name="check" /> Saved
                 </span>
+              ) : migratedAccounts.length > 0 && problems.length > 0 ? (
+                <span className="text-warning">
+                  Your Gmail account now signs in with Google. Add the Google client ID and secret under Google sign-in,
+                  then save.
+                </span>
+              ) : migratedAccounts.length > 0 ? (
+                <span>Your Gmail account now signs in with Google. Save to start using it.</span>
               ) : problems.length > 0 ? (
                 <span className="text-warning">{problems[0]}</span>
               ) : (

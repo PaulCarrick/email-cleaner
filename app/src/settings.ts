@@ -134,7 +134,9 @@ export function createDefaultSettings(): Settings {
 }
 
 // Fills in anything missing from a settings file written by hand or by an older version.
-export function normalizeSettings(raw: Partial<Settings>): Settings {
+// With migrate, accounts set up by an older version are moved to their current form (for example
+// Gmail with a password becomes Gmail with Google sign-in); the change still has to be saved.
+export function normalizeSettings(raw: Partial<Settings>, migrate = true): Settings {
   const defaults = createDefaultSettings();
   const settings: Settings = {
     ...defaults,
@@ -153,7 +155,7 @@ export function normalizeSettings(raw: Partial<Settings>): Settings {
       account.accountType = guessAccountType(account);
     }
     // Gmail accounts set up with a password move to Google's browser sign-in.
-    if (account.accountType === "gmail" && account.provider !== "gmail") {
+    if (migrate && account.accountType === "gmail" && account.provider !== "gmail") {
       account.provider = "gmail";
       const { userName: _userName, keychainService: _keychainService, ...rest } = account.providerSettings ?? {};
       account.providerSettings = { ...rest, host: undefined };
@@ -261,4 +263,13 @@ export function serializeSettings(settings: Settings): string {
     account.providerSettings = providerSettings;
   }
   return JSON.stringify(copy, null, 2) + "\n";
+}
+
+// Names of accounts that normalizeSettings would move to a new sign-in method.
+export function findMigratedAccounts(raw: Partial<Settings>): string[] {
+  const before = normalizeSettings(raw, false);
+  const after = normalizeSettings(raw, true);
+  return after.accounts
+    .filter((account, index) => account.provider !== before.accounts[index]?.provider)
+    .map((account) => account.name);
 }
