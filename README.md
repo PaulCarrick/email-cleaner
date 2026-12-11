@@ -35,6 +35,15 @@ anything, and every move is logged so it can be undone.
 7. Writes every move to the move log (`moveLogPath`), with the account, folder and message it
    came from.
 
+## Previewing before moving
+
+`email-cleaner preview` finds everything a clean would move, without moving anything, and prints
+each group of duplicates (the accounts involved, the first lines of the body, and the sender and
+subject of every copy, marking the one that is kept) and the old verification codes. The list is
+saved next to the move log, and `email-cleaner clean --from-preview` moves exactly that list
+without scanning again. In the settings app, the Clean page has a **Preview** button and a
+**Move** button under the results.
+
 ## Undoing a run
 
 Each run prints a run identifier. To put that run's messages back where they came from:

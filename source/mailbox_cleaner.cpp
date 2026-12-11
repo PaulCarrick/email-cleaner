@@ -5,6 +5,7 @@
 #include <set>
 #include <stdexcept>
 
+#include "email_cleaner/cleanup_preview.hpp"
 #include "email_cleaner/duplicate_finder.hpp"
 #include "email_cleaner/gemini_content_judge.hpp"
 #include "email_cleaner/http_client.hpp"
@@ -66,17 +67,16 @@ std::vector<CleanupAction> MailboxCleaner::mergeActions(const std::vector<Cleanu
   return merged;
 }
 
-int MailboxCleaner::clean() {
-  HttpClient httpClient;
+MailboxCleaner::ScanResult MailboxCleaner::scan(const HttpClient& httpClient,
+                                                const std::map<std::string, MailProvider*>& providersByAccount) {
   std::unique_ptr<ContentJudge> contentJudge;
   if (settings.gemini.enabled) {
     contentJudge = std::make_unique<GeminiContentJudge>(httpClient, settings.gemini);
   }
-  auto providers = connectProviders(httpClient, settings, output);
 
-  std::vector<EmailMessage> allMessages;
+  ScanResult result;
   for (const auto& account : settings.accounts) {
-    MailProvider& provider = *providers.byAccount.at(account.name);
+    MailProvider& provider = *providersByAccount.at(account.name);
     // Always skipped: deleted items, where originals moved out of other accounts are parked, and
     // views that show messages stored elsewhere (Gmail's All Mail, Starred and Important).
     auto excludedFolders = settings.excludedFolders;
@@ -97,7 +97,7 @@ int MailboxCleaner::clean() {
           continue;
         }
         ++accountMessageCount;
-        allMessages.push_back(std::move(message));
+        result.messages.push_back(std::move(message));
       }
     }
     output << "Scanned " << accountMessageCount << " messages in \"" << account.name << "\"\n";
@@ -107,17 +107,21 @@ int MailboxCleaner::clean() {
   const VerificationCodeDetector verificationDetector(
     settings.verificationPhrases, std::chrono::days(settings.verificationCodeMaximumAgeDays), contentJudge.get());
   const auto currentTime = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
-  const auto actions = mergeActions(duplicateFinder.findDuplicates(allMessages),
-                                    verificationDetector.findOldVerificationCodes(allMessages, currentTime));
+  result.actions = mergeActions(duplicateFinder.findDuplicates(result.messages),
+                                verificationDetector.findOldVerificationCodes(result.messages, currentTime));
+  return result;
+}
+
+int MailboxCleaner::moveActions(const std::vector<CleanupAction>& actions,
+                                const std::map<std::string, MailProvider*>& providersByAccount) {
   if (actions.empty()) {
     output << "Nothing to move.\n";
     return 0;
   }
-
-  const std::string runIdentifier = formatIsoTimestamp(currentTime);
+  const std::string runIdentifier =
+    formatIsoTimestamp(std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()));
   MoveJournal journal(settings.moveLogPath);
-  MessageMover mover(providers.byAccount, settings.masterAccount, settings.duplicatesFolderName, journal,
-                     runIdentifier);
+  MessageMover mover(providersByAccount, settings.masterAccount, settings.duplicatesFolderName, journal, runIdentifier);
 
   std::size_t movedCount = 0;
   std::size_t failedCount = 0;
@@ -143,6 +147,32 @@ int MailboxCleaner::clean() {
   output << ".\nRun identifier: " << runIdentifier << " (undo with: email-cleaner restore --run " << runIdentifier
          << ")\n";
   return failedCount == 0 ? 0 : 1;
+}
+
+int MailboxCleaner::clean() {
+  HttpClient httpClient;
+  auto providers = connectProviders(httpClient, settings, output);
+  const auto result = scan(httpClient, providers.byAccount);
+  return moveActions(result.actions, providers.byAccount);
+}
+
+int MailboxCleaner::preview() {
+  HttpClient httpClient;
+  auto providers = connectProviders(httpClient, settings, output);
+  const auto result = scan(httpClient, providers.byAccount);
+  savePreviewPlan(previewPlanPath(settings), result.actions);
+  // The last line is the preview as JSON, for the settings app.
+  output << buildPreview(result.actions, result.messages, settings).dump() << "\n";
+  return 0;
+}
+
+int MailboxCleaner::cleanFromPreview() {
+  const auto actions = loadPreviewPlan(previewPlanPath(settings));
+  HttpClient httpClient;
+  auto providers = connectProviders(httpClient, settings, output);
+  const int status = moveActions(actions, providers.byAccount);
+  std::filesystem::remove(previewPlanPath(settings));
+  return status;
 }
 
 int MailboxCleaner::restore(const std::string& runIdentifier) {

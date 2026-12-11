@@ -451,3 +451,38 @@ code { font-family: var(--mono); }
 .editor { display: grid; grid-template-columns: minmax(0, 1fr); }
 .editor-header .tabs { flex: none; }
 .field > .tabs { justify-self: start; }
+
+/* Preview */
+.hero-buttons { display: flex; gap: 10px; }
+.section-title { font-size: 15px; font-weight: 650; margin-top: 6px; }
+.preview { display: grid; gap: 14px; }
+.preview-summary { grid-template-columns: 1fr auto; align-items: center; }
+.preview-summary-text { margin: 4px 0 0; }
+.preview-actions { display: flex; gap: 8px; }
+.preview-group { gap: 12px; }
+.preview-row { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 12px; align-items: start; }
+.preview-label { font-weight: 600; color: var(--text-h); font-size: 13px; padding-top: 1px; }
+.preview-accounts { color: var(--text-h); overflow-wrap: anywhere; }
+.preview-message {
+  margin: 0;
+  padding: 10px 14px;
+  border-left: 3px solid var(--accent-border);
+  border-radius: 0 var(--radius-small) var(--radius-small) 0;
+  background: var(--surface-sunken);
+  color: var(--text-h);
+  overflow-wrap: anywhere;
+}
+.preview-copies { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.preview-copy { padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; display: grid; gap: 8px; min-width: 0; }
+.preview-copy.kept { border-color: var(--success-bg); background: var(--success-bg); }
+.preview-copy-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.preview-copy-account { font-weight: 650; color: var(--text-h); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.preview-fields { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 3px 10px; margin: 0; font-size: 13px; }
+.preview-fields dt { color: var(--text); }
+.preview-fields dd { margin: 0; color: var(--text-h); overflow-wrap: anywhere; }
+.preview-copy-place { font-size: 12px; }
+.show-more { justify-self: center; }
+.preview-codes { gap: 0; padding: 6px 24px; }
+.preview-code { padding: 10px 0; border-top: 1px solid var(--border); }
+.preview-code:first-child { border-top: 0; }
+.preview-code-subject { color: var(--text-h); font-weight: 600; }
