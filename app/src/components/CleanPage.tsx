@@ -1,6 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import type { Settings } from "../settings";
-import { fetchRuns, findDeviceSignIn, listenToEngine, runEngine, type BrowserSignIn, type RunSummary } from "../engine";
+import {
+  fetchRuns,
+  findDeviceSignIn,
+  listenToEngine,
+  runEngine,
+  runPreview,
+  type BrowserSignIn,
+  type PreviewResult,
+  type RunSummary,
+} from "../engine";
+import { PreviewResults } from "./PreviewResults";
 import { SignInCard } from "./SignInCard";
 import { Icon, StatusPill } from "./ui";
 
@@ -29,6 +39,7 @@ export function CleanPage(props: { settings: Settings; hasUnsavedChanges: boolea
   const [deviceSignIn, setDeviceSignIn] = useState<BrowserSignIn | null>(null);
   const [runs, setRuns] = useState<RunSummary[]>([]);
   const [exitCode, setExitCode] = useState<number | null>(null);
+  const [preview, setPreview] = useState<PreviewResult | null>(null);
   const logEnd = useRef<HTMLDivElement>(null);
   const streamIdentifier = "clean";
 
@@ -44,6 +55,8 @@ export function CleanPage(props: { settings: Settings; hasUnsavedChanges: boolea
       } else if (line.line.startsWith("Connected to")) {
         setDeviceSignIn(null);
       }
+      // The preview's result arrives as one JSON line, shown as cards instead of in the log.
+      if (line.line.startsWith("{")) return;
       setLines((current) => [...current, classifyLine(line.line, line.is_error)]);
     });
     return () => {
@@ -72,6 +85,28 @@ export function CleanPage(props: { settings: Settings; hasUnsavedChanges: boolea
     refreshRuns();
   };
 
+  const startPreview = async () => {
+    setRunning("preview");
+    setLines([]);
+    setExitCode(null);
+    setPreview(null);
+    setDeviceSignIn(null);
+    try {
+      setPreview(await runPreview(streamIdentifier));
+      setExitCode(0);
+    } catch (error) {
+      setLines((current) => [...current, { text: String(error instanceof Error ? error.message : error), tone: "error" }]);
+      setExitCode(1);
+    }
+    setDeviceSignIn(null);
+    setRunning(null);
+  };
+
+  const moveFromPreview = async () => {
+    await startEngine(["clean", "--from-preview"], "move");
+    setPreview(null);
+  };
+
   const master = settings.accounts.find((account) => account.name === settings.masterAccount);
   const blocked = props.hasUnsavedChanges || props.hasProblems || settings.accounts.length === 0;
 
@@ -98,16 +133,32 @@ export function CleanPage(props: { settings: Settings; hasUnsavedChanges: boolea
           </div>
         </div>
         <div className="hero-action">
-          <button type="button" className="button primary large" disabled={blocked || running !== null} onClick={() => startEngine(["clean"], "clean")}>
-            {running === "clean" ? <span className="spinner light" /> : <Icon name="play" />}
-            {running === "clean" ? "Cleaning…" : "Clean mailboxes"}
-          </button>
+          <div className="hero-buttons">
+            <button type="button" className="button secondary large" disabled={blocked || running !== null} onClick={startPreview}>
+              {running === "preview" ? <span className="spinner" /> : <Icon name="rules" />}
+              {running === "preview" ? "Looking…" : "Preview"}
+            </button>
+            <button type="button" className="button primary large" disabled={blocked || running !== null} onClick={() => startEngine(["clean"], "clean")}>
+              {running === "clean" ? <span className="spinner light" /> : <Icon name="play" />}
+              {running === "clean" ? "Cleaning…" : "Clean mailboxes"}
+            </button>
+          </div>
           {props.hasUnsavedChanges && <span className="field-hint">Save your changes first.</span>}
           {!props.hasUnsavedChanges && props.hasProblems && <span className="field-hint">Fix the settings problems first.</span>}
         </div>
       </section>
 
       {deviceSignIn && <SignInCard signIn={deviceSignIn} waitingText="Cleaning continues once you have signed in." />}
+
+      {preview && (
+        <PreviewResults
+          preview={preview}
+          moving={running === "move"}
+          disabled={running !== null || props.hasUnsavedChanges}
+          onMove={moveFromPreview}
+          onDiscard={() => setPreview(null)}
+        />
+      )}
 
       {(lines.length > 0 || running) && (
         <section className="card log-card">

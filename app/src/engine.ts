@@ -22,6 +22,29 @@ export interface RunSummary {
   restoredCount: number;
 }
 
+export interface PreviewCopy {
+  account: string;
+  accountAddress: string;
+  sender: string;
+  subject: string;
+  folder: string;
+  received: string;
+  kept: boolean;
+}
+
+export interface PreviewGroup {
+  accounts: string[];
+  bodyLines: string[];
+  copies: PreviewCopy[];
+}
+
+export interface PreviewResult {
+  duplicateGroups: PreviewGroup[];
+  duplicateCount: number;
+  verificationCodes: PreviewCopy[];
+  moveCount: number;
+}
+
 export interface SecretStatus {
   gemini: boolean;
   googleClientSecret?: boolean;
@@ -127,6 +150,15 @@ export async function saveGoogleClientSecret(secret: string): Promise<void> {
   }
 }
 
+// Finds what would be moved without moving anything; the engine saves the list for moving later.
+export async function runPreview(streamIdentifier: string): Promise<PreviewResult> {
+  const result = await runEngine(["preview"], undefined, streamIdentifier);
+  if (result.exit_code !== 0) {
+    throw new Error(result.standard_error.replace(/^Error: /, "").trim() || "The preview failed");
+  }
+  return parseJsonOutput<PreviewResult>(result, { duplicateGroups: [], duplicateCount: 0, verificationCodes: [], moveCount: 0 });
+}
+
 export async function testConnection(accountName: string, streamIdentifier: string): Promise<ConnectionResult> {
   const result = await runEngine(["test-connection", "--account", accountName], undefined, streamIdentifier);
   return parseJsonOutput(result, { ok: false, error: result.standard_error.trim() || "No answer from the engine" });
@@ -196,6 +228,38 @@ async function previewEngine(engineArguments: string[], streamIdentifier?: strin
         previewEmit(streamIdentifier, line);
       }
       return ok(lines.join("\n"));
+    }
+    case "preview": {
+      for (const line of ['Connected to "paul" (paul.j.carrick@gmail.com at imap.gmail.com)', 'Scanned 18234 messages in "paul"']) {
+        await delay(300);
+        previewEmit(streamIdentifier, line);
+      }
+      const preview: PreviewResult = {
+        duplicateGroups: [
+          {
+            accounts: ["paul.j.carrick@gmail.com", "paul@freestudy.bible"],
+            bodyLines: ["Hi Paul,", "This is Paul. End of test."],
+            copies: [
+              { account: "paul", accountAddress: "paul.j.carrick@gmail.com", sender: "paul@example.com", subject: "Test #1", folder: "INBOX", received: "2026-12-10T14:02:00Z", kept: true },
+              { account: "study", accountAddress: "paul@freestudy.bible", sender: "paulandvirginiacarrick@gmail.com", subject: "Test #2", folder: "INBOX", received: "2026-12-10T14:03:00Z", kept: false },
+            ],
+          },
+          {
+            accounts: ["paul.j.carrick@gmail.com"],
+            bodyLines: ["Your order has shipped!", "Track your package: Order 1123-4471", "Arriving Thursday, December 12"],
+            copies: [
+              { account: "paul", accountAddress: "paul.j.carrick@gmail.com", sender: "orders@shop.example", subject: "Your order has shipped", folder: "INBOX", received: "2026-12-08T09:10:00Z", kept: true },
+              { account: "paul", accountAddress: "paul.j.carrick@gmail.com", sender: "orders@shop.example", subject: "Your order has shipped", folder: "Receipts", received: "2026-12-08T09:10:00Z", kept: false },
+            ],
+          },
+        ],
+        duplicateCount: 2,
+        verificationCodes: [
+          { account: "paul", accountAddress: "paul.j.carrick@gmail.com", sender: "no-reply@accounts.example", subject: "Your verification code is 482913", folder: "INBOX", received: "2026-11-02T08:00:00Z", kept: false },
+        ],
+        moveCount: 3,
+      };
+      return ok(JSON.stringify(preview) + "\n");
     }
     case "restore":
       await delay(400);

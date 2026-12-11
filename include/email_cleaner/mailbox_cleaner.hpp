@@ -4,7 +4,11 @@
 #include <string>
 #include <vector>
 
+#include <map>
+
 #include "email_cleaner/email_message.hpp"
+#include "email_cleaner/http_client.hpp"
+#include "email_cleaner/mail_provider.hpp"
 #include "email_cleaner/settings.hpp"
 
 namespace email_cleaner {
@@ -15,7 +19,14 @@ class MailboxCleaner {
 public:
   MailboxCleaner(const Settings& settings, std::ostream& output);
 
+  // Scans and moves everything found.
   int clean();
+
+  // Scans without moving anything, saves what would be moved, and prints it as JSON.
+  int preview();
+
+  // Moves what the last preview found, without scanning again.
+  int cleanFromPreview();
 
   // Moves logged messages back where they came from; an empty run identifier means every run.
   int restore(const std::string& runIdentifier);
@@ -28,6 +39,15 @@ public:
   static bool isExcludedFolder(const MailFolder& folder, const std::vector<std::string>& excludedFolders);
 
 private:
+  struct ScanResult {
+    std::vector<EmailMessage> messages;
+    std::vector<CleanupAction> actions;
+  };
+
+  ScanResult scan(const HttpClient& httpClient, const std::map<std::string, MailProvider*>& providersByAccount);
+  int moveActions(const std::vector<CleanupAction>& actions,
+                  const std::map<std::string, MailProvider*>& providersByAccount);
+
   const Settings& settings;
   std::ostream& output;
 };

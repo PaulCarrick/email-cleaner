@@ -22,6 +22,8 @@ using email_cleaner::Settings;
 void printUsage() {
   std::cout << "Usage:\n"
                "  email-cleaner [clean] [--settings PATH]\n"
+               "  email-cleaner preview [--settings PATH]\n"
+               "  email-cleaner clean --from-preview [--settings PATH]\n"
                "  email-cleaner restore [--run RUN_IDENTIFIER] [--settings PATH]\n"
                "  email-cleaner list-runs [--settings PATH]\n"
                "  email-cleaner check-settings [--settings PATH]\n"
@@ -31,7 +33,9 @@ void printUsage() {
                "\n"
                "clean (the default) scans every account in the settings file and moves duplicate\n"
                "emails and old verification-code emails into the duplicates folder of the master\n"
-               "account. Every move is logged. restore moves logged messages back, for one run or\n"
+               "account. Every move is logged. preview finds the same messages without moving them\n"
+               "and prints them; clean --from-preview then moves exactly that list. restore moves\n"
+               "logged messages back, for one run or\n"
                "for every run. Nothing is ever deleted.\n"
                "\n"
                "set-secret reads a password (or a Gemini API key) from standard input and stores it\n"
@@ -49,9 +53,10 @@ struct CommandLine {
   std::string accountName;
   bool gemini = false;
   bool googleClientSecret = false;
+  bool fromPreview = false;
 };
 
-const std::vector<std::string> knownCommands = {"clean",          "restore",         "list-runs",  "check-settings",
+const std::vector<std::string> knownCommands = {"clean", "preview",          "restore",         "list-runs",  "check-settings",
                                                 "test-connection", "set-secret",     "secret-status"};
 
 bool parseCommandLine(int argumentCount, char* argumentValues[], CommandLine& commandLine) {
@@ -66,6 +71,8 @@ bool parseCommandLine(int argumentCount, char* argumentValues[], CommandLine& co
       commandLine.runIdentifier = argumentValues[++argumentIndex];
     } else if (argument == "--account" && hasValue) {
       commandLine.accountName = argumentValues[++argumentIndex];
+    } else if (argument == "--from-preview") {
+      commandLine.fromPreview = true;
     } else if (argument == "--gemini") {
       commandLine.gemini = true;
     } else if (argument == "--google-client-secret") {
@@ -186,7 +193,13 @@ int main(int argumentCount, char* argumentValues[]) {
       return printRuns(settings);
     }
     email_cleaner::MailboxCleaner cleaner(settings, std::cout);
-    return commandLine.command == "restore" ? cleaner.restore(commandLine.runIdentifier) : cleaner.clean();
+    if (commandLine.command == "restore") {
+      return cleaner.restore(commandLine.runIdentifier);
+    }
+    if (commandLine.command == "preview") {
+      return cleaner.preview();
+    }
+    return commandLine.fromPreview ? cleaner.cleanFromPreview() : cleaner.clean();
   } catch (const std::exception& error) {
     std::cerr << "Error: " << error.what() << "\n";
     return 1;
