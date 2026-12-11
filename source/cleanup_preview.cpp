@@ -111,41 +111,41 @@ std::vector<std::string> firstBodyLines(const std::string& bodyText, std::size_t
   return lines;
 }
 
-nlohmann::json buildPreview(const std::vector<CleanupAction>& actions, const std::vector<EmailMessage>& messages,
-                            const Settings& settings) {
+std::vector<PreviewEntry> buildPreviewEntries(const std::vector<CleanupAction>& actions,
+                                              const std::vector<EmailMessage>& messages, const Settings& settings) {
   std::map<std::pair<std::string, std::string>, const EmailMessage*> messageByKey;
   for (const auto& message : messages) {
     messageByKey[{message.accountName, message.identifier}] = &message;
   }
 
-  // Groups in the order their first moved copy appears.
+  // Duplicate groups in the order their first moved copy appears, then the verification codes.
   std::vector<std::pair<std::string, std::string>> groupOrder;
-  std::map<std::pair<std::string, std::string>, std::vector<const CleanupAction*>> copiesByKeeper;
-  nlohmann::json verificationCodes = nlohmann::json::array();
-  for (const auto& action : actions) {
+  std::map<std::pair<std::string, std::string>, std::vector<std::size_t>> copiesByKeeper;
+  std::vector<PreviewEntry> codeEntries;
+  for (std::size_t index = 0; index < actions.size(); ++index) {
+    const auto& action = actions[index];
     if (action.reason == CleanupReason::Duplicate) {
       const auto keeper = std::make_pair(action.keptMessageAccountName, action.keptMessageIdentifier);
       if (copiesByKeeper.count(keeper) == 0) {
         groupOrder.push_back(keeper);
       }
-      copiesByKeeper[keeper].push_back(&action);
+      copiesByKeeper[keeper].push_back(index);
     } else {
-      verificationCodes.push_back(describeCopy(action.message, settings, false));
+      codeEntries.push_back({"verificationCode", describeCopy(action.message, settings, false), {index}});
     }
   }
 
-  nlohmann::json groups = nlohmann::json::array();
-  std::size_t duplicateCount = 0;
+  std::vector<PreviewEntry> entries;
   for (const auto& keeperKey : groupOrder) {
-    const auto& copies = copiesByKeeper.at(keeperKey);
+    const auto& copyIndexes = copiesByKeeper.at(keeperKey);
     const auto keeperIterator = messageByKey.find(keeperKey);
-    const EmailMessage& keeper = keeperIterator != messageByKey.end() ? *keeperIterator->second : copies.front()->message;
+    const bool keeperKnown = keeperIterator != messageByKey.end();
+    const EmailMessage& keeper = keeperKnown ? *keeperIterator->second : actions[copyIndexes.front()].message;
 
     nlohmann::json copiesDocument = nlohmann::json::array();
     copiesDocument.push_back(describeCopy(keeper, settings, true));
-    for (const auto* copy : copies) {
-      copiesDocument.push_back(describeCopy(copy->message, settings, false));
-      ++duplicateCount;
+    for (const std::size_t copyIndex : copyIndexes) {
+      copiesDocument.push_back(describeCopy(actions[copyIndex].message, settings, false));
     }
     nlohmann::json accounts = nlohmann::json::array();
     for (const auto& copy : copiesDocument) {
@@ -153,14 +153,29 @@ nlohmann::json buildPreview(const std::vector<CleanupAction>& actions, const std
         accounts.push_back(copy["accountAddress"]);
       }
     }
-    const auto bodySource = keeperIterator != messageByKey.end() ? keeper.bodyText : std::string();
-    groups.push_back({
-      {"accounts", accounts},
-      {"bodyLines", firstBodyLines(bodySource, previewLineCount)},
-      {"copies", copiesDocument},
-    });
+    entries.push_back({"duplicate",
+                       {{"accounts", accounts},
+                        {"bodyLines", firstBodyLines(keeperKnown ? keeper.bodyText : std::string(), previewLineCount)},
+                        {"copies", copiesDocument}},
+                       copyIndexes});
   }
+  entries.insert(entries.end(), codeEntries.begin(), codeEntries.end());
+  return entries;
+}
 
+nlohmann::json buildPreview(const std::vector<CleanupAction>& actions, const std::vector<EmailMessage>& messages,
+                            const Settings& settings) {
+  nlohmann::json groups = nlohmann::json::array();
+  nlohmann::json verificationCodes = nlohmann::json::array();
+  std::size_t duplicateCount = 0;
+  for (const auto& entry : buildPreviewEntries(actions, messages, settings)) {
+    if (entry.kind == "duplicate") {
+      groups.push_back(entry.details);
+      duplicateCount += entry.actionIndexes.size();
+    } else {
+      verificationCodes.push_back(entry.details);
+    }
+  }
   return {
     {"duplicateGroups", groups},
     {"duplicateCount", duplicateCount},

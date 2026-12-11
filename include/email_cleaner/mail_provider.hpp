@@ -23,6 +23,14 @@ public:
   virtual std::vector<MailFolder> listFolders() = 0;
   virtual std::vector<EmailMessage> listMessages(const MailFolder& folder) = 0;
 
+  // Messages received from start (inclusive) to end (exclusive), by day; the server decides the
+  // day boundaries, so messages near midnight may land in the neighbouring window.
+  virtual std::vector<EmailMessage> listMessagesBetween(const MailFolder& folder, std::chrono::sys_seconds start,
+                                                        std::chrono::sys_seconds end) = 0;
+
+  // When the oldest message in the folder arrived, or nothing when the folder is empty.
+  virtual std::optional<std::chrono::sys_seconds> oldestMessageTime(const MailFolder& folder) = 0;
+
   // Returns the top-level folder with this name, creating it when it does not exist.
   virtual MailFolder ensureTopLevelFolder(const std::string& displayName) = 0;
 

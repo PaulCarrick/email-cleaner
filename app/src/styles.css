@@ -486,3 +486,16 @@ code { font-family: var(--mono); }
 .preview-code { padding: 10px 0; border-top: 1px solid var(--border); }
 .preview-code:first-child { border-top: 0; }
 .preview-code-subject { color: var(--text-h); font-weight: 600; }
+
+/* Batch runs */
+.run-card { gap: 14px; }
+.run-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.run-stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+.run-stats > div { display: grid; padding: 10px 12px; border-radius: var(--radius-small); background: var(--surface-sunken); }
+.run-number { font-size: 22px; font-weight: 700; color: var(--text-h); line-height: 1.2; }
+.entry { display: grid; gap: 6px; }
+.entry-header { display: flex; align-items: center; justify-content: space-between; padding: 0 4px; }
+.pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.flip .icon { transform: rotate(180deg); }
+.preview-fields.wide { grid-template-columns: 90px minmax(0, 1fr); }
+.link:disabled { opacity: 0.5; cursor: not-allowed; text-decoration: none; }

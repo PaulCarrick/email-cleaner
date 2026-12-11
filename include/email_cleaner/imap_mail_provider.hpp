@@ -40,6 +40,9 @@ public:
   std::string connect() override;
   std::vector<MailFolder> listFolders() override;
   std::vector<EmailMessage> listMessages(const MailFolder& folder) override;
+  std::vector<EmailMessage> listMessagesBetween(const MailFolder& folder, std::chrono::sys_seconds start,
+                                                std::chrono::sys_seconds end) override;
+  std::optional<std::chrono::sys_seconds> oldestMessageTime(const MailFolder& folder) override;
   MailFolder ensureTopLevelFolder(const std::string& displayName) override;
   MailFolder deletedItemsFolder() override;
   std::string moveMessage(const std::string& messageIdentifier, const MailFolder& destination) override;
@@ -68,6 +71,7 @@ private:
 
   // Selects a mailbox and returns its UIDVALIDITY. readOnly uses EXAMINE.
   std::uint32_t selectMailbox(const std::string& mailbox, bool readOnly);
+  std::vector<EmailMessage> listMatchingMessages(const MailFolder& folder, const std::string& searchCriteria);
   std::vector<FetchedMessage> fetchMessages(const std::string& uniqueIdentifierSet, const std::string& items);
   std::vector<std::uint32_t> searchUniqueIdentifiers(const std::string& criteria);
   std::string fetchMessageIdentifierHeader(std::uint32_t uniqueIdentifier);
@@ -86,6 +90,7 @@ private:
   std::string selectedMailbox;
   bool selectedReadOnly = true;
   std::uint32_t selectedUniqueIdentifierValidity = 0;
+  std::size_t selectedMessageCount = 0;
   std::optional<std::vector<MailFolder>> cachedFolders;
 };
 

@@ -1,6 +1,6 @@
 import type { Settings } from "../settings";
 import { defaultExcludedFolders, defaultVerificationPhrases } from "../settings";
-import { ChipEditor, Disclosure, TextField } from "./ui";
+import { ChipEditor, Disclosure, Tabs, TextField } from "./ui";
 
 export function RulesPage(props: { settings: Settings; onChange: (settings: Settings) => void }) {
   const { settings, onChange } = props;
@@ -27,6 +27,33 @@ export function RulesPage(props: { settings: Settings; onChange: (settings: Sett
           placeholder="Duplicates"
           hint="Created in the master account when needed."
           onChange={(value) => onChange({ ...settings, duplicatesFolderName: value })}
+        />
+      </section>
+
+      <section className="card">
+        <h2 className="card-title">Batches</h2>
+        <p className="card-description">
+          Runs work back from today one period at a time, so you see results right away. Duplicates are only matched
+          within the same period.
+        </p>
+        <div className="field">
+          <span className="field-label">Period</span>
+          <Tabs
+            value={settings.batchWindow}
+            onChange={(batchWindow) => onChange({ ...settings, batchWindow })}
+            options={[
+              { value: "day", label: "1 day" },
+              { value: "week", label: "1 week" },
+              { value: "month", label: "1 month" },
+            ]}
+          />
+        </div>
+        <TextField
+          label="Results per page"
+          type="number"
+          value={String(settings.resultsPerPage)}
+          hint="How many results arrive at a time and show on each page."
+          onChange={(value) => onChange({ ...settings, resultsPerPage: Math.min(500, Math.max(1, Number(value) || 20)) })}
         />
       </section>
 

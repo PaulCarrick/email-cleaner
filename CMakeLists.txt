@@ -56,6 +56,9 @@ add_library(email_cleaner_core
   source/message_mover.cpp
   source/cleanup_preview.cpp
   source/mailbox_cleaner.cpp
+  source/date_windows.cpp
+  source/batch_job.cpp
+  source/background_service.cpp
 )
 target_include_directories(email_cleaner_core PUBLIC include ${CMAKE_BINARY_DIR}/generated)
 target_link_libraries(email_cleaner_core PUBLIC nlohmann_json::nlohmann_json CURL::libcurl OpenSSL::SSL Iconv::Iconv)
@@ -81,6 +84,8 @@ if(EMAIL_CLEANER_BUILD_TESTS)
     tests/duplicate_finder_tests.cpp
     tests/body_similarity_tests.cpp
     tests/cleanup_preview_tests.cpp
+    tests/date_windows_tests.cpp
+    tests/batch_job_tests.cpp
     tests/verification_code_detector_tests.cpp
     tests/settings_tests.cpp
     tests/time_utilities_tests.cpp

@@ -35,6 +35,27 @@ anything, and every move is logged so it can be undone.
 7. Writes every move to the move log (`moveLogPath`), with the account, folder and message it
    came from.
 
+## Batches and the background service
+
+The settings app runs cleaning through a background service (`email-cleaner serve`) that keeps
+going after the app closes. A run works back from today one calendar period at a time
+(`batchWindow`: `day`, `week` or `month`, Monday-to-Sunday weeks, default `week`), scanning all
+accounts for the same period, so it shows results right away. Duplicates are only matched within
+a period. Results reach the app `resultsPerPage` at a time (default 20) and the lists page through
+them while the run continues.
+
+- **Clean** moves what it finds as it goes. Each finished period is recorded in
+  `processed-ranges.json`, and later runs skip it. The period that contains today is checked on
+  every run. A period with a failed move is checked again next time.
+- **Preview** lists what it finds without moving it. **Move** moves everything found so far, and
+  those periods count as cleaned.
+- **Pause** stops after the current period; the next run continues from there.
+- **Start over** forgets which periods were cleaned.
+
+The service listens on `~/.config/email-cleaner/service.sock` (one JSON request per line: `start`,
+`pause`, `move`, `status`, `results`, `startOver`, `shutdown`), logs to `service.log` in the same
+folder, and stops by itself after 30 idle minutes. The app starts it when needed.
+
 ## Previewing before moving
 
 `email-cleaner preview` finds everything a clean would move, without moving anything, and prints

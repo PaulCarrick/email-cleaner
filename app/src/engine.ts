@@ -45,6 +45,90 @@ export interface PreviewResult {
   moveCount: number;
 }
 
+export type JobState = "idle" | "starting" | "connecting" | "running" | "pausing" | "paused" | "moving" | "finished" | "failed";
+
+export interface JobStatus {
+  state: JobState;
+  mode?: "preview" | "clean";
+  runIdentifier?: string;
+  error?: string;
+  batchWindow?: string;
+  resultsPerPage?: number;
+  currentWindow?: string | null;
+  oldestMail?: string | null;
+  windowsScanned?: number;
+  windowsSkipped?: number;
+  entryCount?: number;
+  duplicateGroups?: number;
+  verificationCodes?: number;
+  waitingToMove?: number;
+  movedCount?: number;
+  failedCount?: number;
+  log?: string[];
+  logLineCount?: number;
+}
+
+export interface ResultEntry {
+  index: number;
+  kind: "duplicate" | "verificationCode";
+  window: string;
+  status: "found" | "moving" | "moved" | "partlyMoved" | "failed";
+  details: PreviewGroup | PreviewCopy;
+}
+
+export interface ResultsPage {
+  offset: number;
+  total: number;
+  entries: ResultEntry[];
+}
+
+export const busyStates: JobState[] = ["starting", "connecting", "running", "pausing", "moving"];
+
+interface ServiceResponse {
+  ok: boolean;
+  running?: boolean;
+  error?: string;
+  status?: JobStatus;
+  results?: ResultsPage;
+}
+
+async function serviceRequest(request: Record<string, unknown>, startIfNeeded: boolean): Promise<ServiceResponse> {
+  const response = isTauri
+    ? await invoke<ServiceResponse>("service_request", { request, startIfNeeded })
+    : previewService(request);
+  if (!response.ok) {
+    throw new Error(response.error ?? "The background service refused the request");
+  }
+  return response;
+}
+
+// The service keeps running after the app closes; these reconnect to whatever it is doing.
+export async function fetchJobStatus(): Promise<JobStatus> {
+  const response = await serviceRequest({ command: "status" }, false);
+  return response.running === false || !response.status ? { state: "idle" } : response.status;
+}
+
+export async function fetchResults(offset: number, limit: number): Promise<ResultsPage> {
+  const response = await serviceRequest({ command: "results", offset, limit }, false);
+  return response.results ?? { offset, total: 0, entries: [] };
+}
+
+export async function startJob(mode: "preview" | "clean"): Promise<void> {
+  await serviceRequest({ command: "start", mode }, true);
+}
+
+export async function pauseJob(): Promise<void> {
+  await serviceRequest({ command: "pause" }, false);
+}
+
+export async function moveFoundResults(): Promise<void> {
+  await serviceRequest({ command: "move" }, true);
+}
+
+export async function startOver(): Promise<void> {
+  await serviceRequest({ command: "startOver" }, true);
+}
+
 export interface SecretStatus {
   gemini: boolean;
   googleClientSecret?: boolean;
@@ -181,6 +265,95 @@ export function findDeviceSignIn(line: string): BrowserSignIn | null {
 }
 
 // ----- Browser preview stand-in -----
+
+// A pretend background run: a few results arrive every second, window by window.
+const previewJob = { mode: "preview" as "preview" | "clean", startedAt: 0, paused: false, moved: false };
+
+function previewEntries(count: number): ResultEntry[] {
+  const entries: ResultEntry[] = [];
+  for (let index = 0; index < count; index++) {
+    const week = Math.floor(index / 4);
+    const window = `${30 - (week % 4) * 7}-Nov-2026 to ${6 + 30 - (week % 4) * 7}-Nov-2026`;
+    const status = previewJob.mode === "clean" || previewJob.moved ? "moved" : "found";
+    entries.push(
+      index % 7 === 6
+        ? {
+            index,
+            kind: "verificationCode",
+            window,
+            status,
+            details: { account: "paul", accountAddress: "paul.j.carrick@gmail.com", sender: "no-reply@accounts.example", subject: `Your verification code is ${400000 + index}`, folder: "INBOX", received: "2026-11-02T08:00:00Z", kept: false },
+          }
+        : {
+            index,
+            kind: "duplicate",
+            window,
+            status,
+            details: {
+              accounts: ["paul.j.carrick@gmail.com", "paul@freestudy.bible"],
+              bodyLines: ["Hi Paul,", `This is test message number ${index + 1}.`, "End of test."],
+              copies: [
+                { account: "paul", accountAddress: "paul.j.carrick@gmail.com", sender: "paul@example.com", subject: `Test #${index + 1}`, folder: "INBOX", received: "2026-11-20T14:02:00Z", kept: true },
+                { account: "study", accountAddress: "paul@freestudy.bible", sender: "paulandvirginiacarrick@gmail.com", subject: `Test #${index + 1} (copy)`, folder: "INBOX", received: "2026-11-20T14:03:00Z", kept: false },
+              ],
+            },
+          },
+    );
+  }
+  return entries;
+}
+
+function previewService(request: Record<string, unknown>): ServiceResponse {
+  const elapsed = previewJob.startedAt ? (Date.now() - previewJob.startedAt) / 1000 : 0;
+  const windowsScanned = Math.min(12, Math.floor(elapsed));
+  const finished = previewJob.startedAt !== 0 && (windowsScanned >= 12 || previewJob.paused);
+  const total = windowsScanned * 4;
+  switch (request.command) {
+    case "start":
+      previewJob.mode = request.mode as "preview" | "clean";
+      previewJob.startedAt = Date.now();
+      previewJob.paused = false;
+      previewJob.moved = false;
+      return { ok: true };
+    case "pause":
+      previewJob.paused = true;
+      return { ok: true };
+    case "move":
+      previewJob.moved = true;
+      return { ok: true };
+    case "startOver":
+      return { ok: true };
+    case "results": {
+      const offset = Number(request.offset ?? 0);
+      const limit = Number(request.limit ?? 20);
+      return { ok: true, results: { offset, total, entries: previewEntries(total).slice(offset, offset + limit) } };
+    }
+    default: {
+      if (!previewJob.startedAt) return { ok: true, status: { state: "idle" } };
+      const codes = previewEntries(total).filter((entry) => entry.kind === "verificationCode").length;
+      const moved = previewJob.mode === "clean" || previewJob.moved ? total : 0;
+      return {
+        ok: true,
+        status: {
+          state: previewJob.paused ? "paused" : finished ? "finished" : "running",
+          mode: previewJob.mode,
+          batchWindow: "week",
+          resultsPerPage: 20,
+          currentWindow: finished ? null : "23-Nov-2026 to 29-Nov-2026",
+          windowsScanned,
+          windowsSkipped: 0,
+          entryCount: total,
+          duplicateGroups: total - codes,
+          verificationCodes: codes,
+          waitingToMove: total - moved,
+          movedCount: moved,
+          failedCount: 0,
+          log: ['Connected to "paul" (paul.j.carrick@gmail.com at imap.gmail.com)', ...Array.from({ length: windowsScanned }, (_, week) => `Week ${week + 1}: 340 messages, 4 to move`)],
+        },
+      };
+    }
+  }
+}
 
 const previewListeners = new Set<(line: EngineLine) => void>();
 

@@ -1,30 +1,26 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Settings } from "../settings";
 import {
+  busyStates,
+  fetchJobStatus,
+  fetchResults,
   fetchRuns,
   findDeviceSignIn,
-  listenToEngine,
+  moveFoundResults,
+  pauseJob,
   runEngine,
-  runPreview,
+  startJob,
+  startOver,
   type BrowserSignIn,
-  type PreviewResult,
+  type JobStatus,
+  type ResultEntry,
   type RunSummary,
 } from "../engine";
-import { PreviewResults } from "./PreviewResults";
+import { BatchResults } from "./BatchResults";
 import { SignInCard } from "./SignInCard";
 import { Icon, StatusPill } from "./ui";
 
-interface LogLine {
-  text: string;
-  tone: "moved" | "failed" | "info" | "error" | "summary";
-}
-
-function classifyLine(text: string, isError: boolean): LogLine {
-  if (isError || text.startsWith("FAILED") || text.startsWith("SKIPPED")) return { text, tone: isError ? "error" : "failed" };
-  if (text.startsWith("Moved  ") || text.startsWith("Restored ")) return { text, tone: "moved" };
-  if (text.startsWith("Moved ") || text.startsWith("Run identifier") || text.startsWith("Nothing")) return { text, tone: "summary" };
-  return { text, tone: "info" };
-}
+const pollMilliseconds = 1000;
 
 function formatRunTime(runIdentifier: string): string {
   const date = new Date(runIdentifier);
@@ -32,90 +28,120 @@ function formatRunTime(runIdentifier: string): string {
   return date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 
+function describeState(status: JobStatus): { text: string; tone: "success" | "neutral" | "warning" | "danger" | "accent" } {
+  switch (status.state) {
+    case "starting":
+    case "connecting":
+      return { text: "Connecting", tone: "accent" };
+    case "running":
+      return { text: status.mode === "clean" ? "Cleaning" : "Previewing", tone: "accent" };
+    case "pausing":
+      return { text: "Pausing after this window", tone: "warning" };
+    case "paused":
+      return { text: "Paused", tone: "warning" };
+    case "moving":
+      return { text: "Moving", tone: "accent" };
+    case "finished":
+      return { text: "Finished", tone: "success" };
+    case "failed":
+      return { text: "Stopped by an error", tone: "danger" };
+    default:
+      return { text: "Idle", tone: "neutral" };
+  }
+}
+
 export function CleanPage(props: { settings: Settings; hasUnsavedChanges: boolean; hasProblems: boolean }) {
   const { settings } = props;
-  const [running, setRunning] = useState<null | "clean" | string>(null);
-  const [lines, setLines] = useState<LogLine[]>([]);
-  const [deviceSignIn, setDeviceSignIn] = useState<BrowserSignIn | null>(null);
+  const [status, setStatus] = useState<JobStatus>({ state: "idle" });
+  const [entries, setEntries] = useState<ResultEntry[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(0);
+  const [requestError, setRequestError] = useState<string | null>(null);
   const [runs, setRuns] = useState<RunSummary[]>([]);
-  const [exitCode, setExitCode] = useState<number | null>(null);
-  const [preview, setPreview] = useState<PreviewResult | null>(null);
-  const logEnd = useRef<HTMLDivElement>(null);
-  const streamIdentifier = "clean";
+  const [undoing, setUndoing] = useState<string | null>(null);
+  const [undoMessage, setUndoMessage] = useState<string | null>(null);
+  const [showLog, setShowLog] = useState(false);
+  const pageRef = useRef(page);
+  pageRef.current = page;
+
+  const pageSize = status.resultsPerPage ?? settings.resultsPerPage;
+  const busy = busyStates.includes(status.state);
+  const blocked = props.hasUnsavedChanges || props.hasProblems || settings.accounts.length === 0;
+
+  const refresh = useCallback(async () => {
+    try {
+      const latest = await fetchJobStatus();
+      setStatus(latest);
+      const results = await fetchResults(pageRef.current * (latest.resultsPerPage ?? settings.resultsPerPage), latest.resultsPerPage ?? settings.resultsPerPage);
+      setEntries(results.entries);
+      setTotal(results.total);
+      setRequestError(null);
+    } catch (error) {
+      setRequestError(error instanceof Error ? error.message : String(error));
+    }
+  }, [settings.resultsPerPage]);
 
   const refreshRuns = () => fetchRuns().then(setRuns).catch(() => setRuns([]));
 
+  // Reconnect to a run that is already going, and keep updating while one is.
   useEffect(() => {
+    refresh();
     refreshRuns();
-    const unlisten = listenToEngine((line) => {
-      if (line.stream_identifier !== streamIdentifier) return;
-      const signIn = findDeviceSignIn(line.line);
-      if (signIn) {
-        setDeviceSignIn(signIn);
-      } else if (line.line.startsWith("Connected to")) {
-        setDeviceSignIn(null);
-      }
-      // The preview's result arrives as one JSON line, shown as cards instead of in the log.
-      if (line.line.startsWith("{")) return;
-      setLines((current) => [...current, classifyLine(line.line, line.is_error)]);
+  }, [refresh]);
+  useEffect(() => {
+    if (!busy) return;
+    const timer = setInterval(refresh, pollMilliseconds);
+    return () => clearInterval(timer);
+  }, [busy, refresh]);
+  useEffect(() => {
+    if (!busy) refreshRuns();
+  }, [busy]);
+  useEffect(() => {
+    refresh();
+  }, [page, refresh]);
+
+  const act = async (action: () => Promise<void>) => {
+    try {
+      await action();
+      setRequestError(null);
+    } catch (error) {
+      setRequestError(error instanceof Error ? error.message : String(error));
+    }
+    await refresh();
+  };
+
+  const begin = (mode: "preview" | "clean") =>
+    act(async () => {
+      setPage(0);
+      await startJob(mode);
     });
-    return () => {
-      unlisten.then((stop) => stop());
-    };
-  }, []);
 
-  useEffect(() => {
-    logEnd.current?.scrollIntoView({ block: "end" });
-  }, [lines]);
-
-  const startEngine = async (engineArguments: string[], label: string) => {
-    setRunning(label);
-    setLines([]);
-    setExitCode(null);
-    setDeviceSignIn(null);
-    try {
-      const result = await runEngine(engineArguments, undefined, streamIdentifier);
-      setExitCode(result.exit_code);
-    } catch (error) {
-      setLines((current) => [...current, { text: String(error), tone: "error" }]);
-      setExitCode(1);
-    }
-    setDeviceSignIn(null);
-    setRunning(null);
+  const undo = async (runIdentifier: string) => {
+    setUndoing(runIdentifier);
+    const result = await runEngine(["restore", "--run", runIdentifier]);
+    const summary = result.standard_output.trim().split("\n").pop() ?? "";
+    setUndoMessage(result.exit_code === 0 ? summary : result.standard_error.trim() || summary);
+    setUndoing(null);
     refreshRuns();
   };
 
-  const startPreview = async () => {
-    setRunning("preview");
-    setLines([]);
-    setExitCode(null);
-    setPreview(null);
-    setDeviceSignIn(null);
-    try {
-      setPreview(await runPreview(streamIdentifier));
-      setExitCode(0);
-    } catch (error) {
-      setLines((current) => [...current, { text: String(error instanceof Error ? error.message : error), tone: "error" }]);
-      setExitCode(1);
-    }
-    setDeviceSignIn(null);
-    setRunning(null);
-  };
-
-  const moveFromPreview = async () => {
-    await startEngine(["clean", "--from-preview"], "move");
-    setPreview(null);
-  };
-
+  const signIn: BrowserSignIn | null = busy
+    ? (status.log ?? []).map(findDeviceSignIn).filter((found): found is BrowserSignIn => found !== null).pop() ?? null
+    : null;
+  const connectedAfterSignIn = signIn && (status.log ?? []).slice(-3).some((line) => line.startsWith("Connected to"));
   const master = settings.accounts.find((account) => account.name === settings.masterAccount);
-  const blocked = props.hasUnsavedChanges || props.hasProblems || settings.accounts.length === 0;
+  const stateLabel = describeState(status);
+  const windowName = status.batchWindow ?? settings.batchWindow;
 
   return (
     <div className="page">
       <header className="page-header">
         <div>
           <h1>Clean</h1>
-          <p>Scan every account and move duplicates and old verification codes. You can undo any run.</p>
+          <p>
+            Works back from today one {windowName} at a time, skipping {windowName}s already cleaned. It keeps going in the
+            background if you close the app, and you can undo any run.
+          </p>
         </div>
       </header>
 
@@ -134,53 +160,105 @@ export function CleanPage(props: { settings: Settings; hasUnsavedChanges: boolea
         </div>
         <div className="hero-action">
           <div className="hero-buttons">
-            <button type="button" className="button secondary large" disabled={blocked || running !== null} onClick={startPreview}>
-              {running === "preview" ? <span className="spinner" /> : <Icon name="rules" />}
-              {running === "preview" ? "Looking…" : "Preview"}
-            </button>
-            <button type="button" className="button primary large" disabled={blocked || running !== null} onClick={() => startEngine(["clean"], "clean")}>
-              {running === "clean" ? <span className="spinner light" /> : <Icon name="play" />}
-              {running === "clean" ? "Cleaning…" : "Clean mailboxes"}
-            </button>
+            {busy ? (
+              <button type="button" className="button secondary large" disabled={status.state === "pausing" || status.state === "moving"} onClick={() => act(pauseJob)}>
+                <Icon name="pause" /> Pause
+              </button>
+            ) : (
+              <>
+                <button type="button" className="button secondary large" disabled={blocked} onClick={() => begin("preview")}>
+                  <Icon name="rules" /> Preview
+                </button>
+                <button type="button" className="button primary large" disabled={blocked} onClick={() => begin("clean")}>
+                  <Icon name="play" /> Clean mailboxes
+                </button>
+              </>
+            )}
           </div>
           {props.hasUnsavedChanges && <span className="field-hint">Save your changes first.</span>}
           {!props.hasUnsavedChanges && props.hasProblems && <span className="field-hint">Fix the settings problems first.</span>}
         </div>
       </section>
 
-      {deviceSignIn && <SignInCard signIn={deviceSignIn} waitingText="Cleaning continues once you have signed in." />}
+      {signIn && !connectedAfterSignIn && <SignInCard signIn={signIn} waitingText="The run continues once you have signed in." />}
+      {requestError && <div className="notice danger">{requestError}</div>}
 
-      {preview && (
-        <PreviewResults
-          preview={preview}
-          moving={running === "move"}
-          disabled={running !== null || props.hasUnsavedChanges}
-          onMove={moveFromPreview}
-          onDiscard={() => setPreview(null)}
-        />
-      )}
-
-      {(lines.length > 0 || running) && (
-        <section className="card log-card">
-          <div className="log-header">
-            <h2 className="card-title">Activity</h2>
-            {running && <StatusPill tone="accent">Running</StatusPill>}
-            {!running && exitCode === 0 && <StatusPill tone="success">Finished</StatusPill>}
-            {!running && exitCode !== null && exitCode !== 0 && <StatusPill tone="warning">Finished with problems</StatusPill>}
+      {status.state !== "idle" && (
+        <section className="card run-card">
+          <div className="run-header">
+            <h2 className="card-title">
+              {status.mode === "clean" ? "Cleaning" : "Preview"} <StatusPill tone={stateLabel.tone}>{stateLabel.text}</StatusPill>
+            </h2>
+            {status.mode === "preview" && (status.waitingToMove ?? 0) > 0 && (
+              <button type="button" className="button primary" disabled={blocked || status.state === "moving"} onClick={() => act(moveFoundResults)}>
+                <Icon name="play" /> Move {status.waitingToMove} {status.waitingToMove === 1 ? "email" : "emails"} found so far
+              </button>
+            )}
           </div>
-          <div className="log">
-            {lines.map((line, index) => (
-              <div key={index} className={`log-line ${line.tone}`}>
-                {line.text || " "}
-              </div>
-            ))}
-            <div ref={logEnd} />
+          <div className="run-stats">
+            <div>
+              <span className="run-number">{status.windowsScanned ?? 0}</span>
+              <span className="muted">{windowName}s checked</span>
+            </div>
+            <div>
+              <span className="run-number">{status.windowsSkipped ?? 0}</span>
+              <span className="muted">already cleaned</span>
+            </div>
+            <div>
+              <span className="run-number">{status.duplicateGroups ?? 0}</span>
+              <span className="muted">duplicate groups</span>
+            </div>
+            <div>
+              <span className="run-number">{status.verificationCodes ?? 0}</span>
+              <span className="muted">old codes</span>
+            </div>
+            <div>
+              <span className="run-number">{status.movedCount ?? 0}</span>
+              <span className="muted">moved</span>
+            </div>
           </div>
+          {busy && status.currentWindow && <div className="muted">Now checking {status.currentWindow}.</div>}
+          {status.state === "paused" && <div className="muted">Paused. The next run continues where this one stopped.</div>}
+          {status.state === "failed" && <div className="notice danger">{status.error}</div>}
+          {(status.failedCount ?? 0) > 0 && (
+            <div className="notice danger">
+              {status.failedCount} {status.failedCount === 1 ? "email" : "emails"} could not be moved. Their {windowName}s will be checked again next time.
+            </div>
+          )}
+          <button type="button" className="link" onClick={() => setShowLog(!showLog)}>
+            {showLog ? "Hide activity" : "Show activity"}
+          </button>
+          {showLog && (
+            <div className="log">
+              {(status.log ?? []).map((line, index) => (
+                <div key={index} className={line.startsWith("FAILED") || line.startsWith("Error") ? "log-line failed" : "log-line"}>
+                  {line}
+                </div>
+              ))}
+            </div>
+          )}
         </section>
       )}
 
+      <BatchResults entries={entries} total={total} page={page} pageSize={pageSize} onPageChange={setPage} />
+
       <section className="card">
-        <h2 className="card-title">History</h2>
+        <div className="run-header">
+          <h2 className="card-title">History</h2>
+          <button
+            type="button"
+            className="link"
+            disabled={busy}
+            onClick={() => {
+              if (window.confirm(`Forget which ${windowName}s were already cleaned? The next run checks everything again.`)) {
+                act(startOver);
+              }
+            }}
+          >
+            Start over
+          </button>
+        </div>
+        {undoMessage && <div className="notice">{undoMessage}</div>}
         {runs.length === 0 ? (
           <p className="card-description">No runs yet. Each run is listed here so you can put its messages back.</p>
         ) : (
@@ -199,13 +277,8 @@ export function CleanPage(props: { settings: Settings; hasUnsavedChanges: boolea
                   {fullyRestored ? (
                     <StatusPill tone="neutral">Undone</StatusPill>
                   ) : (
-                    <button
-                      type="button"
-                      className="button secondary"
-                      disabled={running !== null || props.hasUnsavedChanges}
-                      onClick={() => startEngine(["restore", "--run", run.runIdentifier], run.runIdentifier)}
-                    >
-                      {running === run.runIdentifier ? <span className="spinner" /> : <Icon name="undo" />}
+                    <button type="button" className="button secondary" disabled={busy || undoing !== null || props.hasUnsavedChanges} onClick={() => undo(run.runIdentifier)}>
+                      {undoing === run.runIdentifier ? <span className="spinner" /> : <Icon name="undo" />}
                       Undo
                     </button>
                   )}

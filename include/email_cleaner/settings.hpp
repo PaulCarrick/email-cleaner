@@ -53,6 +53,10 @@ struct Settings {
   MicrosoftSettings microsoft;
   GoogleSettings google;
   std::filesystem::path moveLogPath;
+  // Size of the date windows a batch run works through, newest first: "day", "week" or "month".
+  std::string batchWindow = "week";
+  // How many results the service hands to the app at a time, and how many a page shows.
+  int resultsPerPage = 20;
 
   const AccountSettings& findAccount(const std::string& accountName) const;
 };

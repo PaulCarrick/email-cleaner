@@ -2,9 +2,12 @@
 //! `email-cleaner` program, streaming its output to the window. All mail and Keychain work
 //! happens in the engine.
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::os::unix::net::UnixStream;
+use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
@@ -151,11 +154,74 @@ async fn run_engine(
     .map_err(|error| error.to_string())?
 }
 
+fn service_socket_path() -> Result<PathBuf, String> {
+    Ok(home_directory()?.join(".config/email-cleaner/service.sock"))
+}
+
+fn send_to_service(request: &serde_json::Value) -> std::io::Result<serde_json::Value> {
+    let mut stream = UnixStream::connect(service_socket_path().map_err(std::io::Error::other)?)?;
+    stream.set_read_timeout(Some(Duration::from_secs(30)))?;
+    stream.write_all(format!("{request}\n").as_bytes())?;
+    let mut response = String::new();
+    stream.read_to_string(&mut response)?;
+    serde_json::from_str(response.trim()).map_err(std::io::Error::other)
+}
+
+/// Starts the background service in its own process group, so it keeps running after the app quits.
+fn start_service() -> Result<(), String> {
+    let engine = engine_path()?;
+    let log_path = home_directory()?.join(".config/email-cleaner/service.log");
+    if let Some(directory) = log_path.parent() {
+        std::fs::create_dir_all(directory).map_err(|error| error.to_string())?;
+    }
+    let log = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&log_path)
+        .map_err(|error| error.to_string())?;
+    let error_log = log.try_clone().map_err(|error| error.to_string())?;
+    Command::new(&engine)
+        .arg("serve")
+        .stdin(Stdio::null())
+        .stdout(log)
+        .stderr(error_log)
+        .process_group(0)
+        .spawn()
+        .map_err(|error| format!("Cannot start the background service: {error}"))?;
+    Ok(())
+}
+
+/// Sends one request to the background service. With start_if_needed, the service is started
+/// when it is not running; otherwise a missing service answers {"ok": true, "running": false}.
+#[tauri::command]
+async fn service_request(request: serde_json::Value, start_if_needed: bool) -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        match send_to_service(&request) {
+            Ok(response) => return Ok(response),
+            Err(_) if !start_if_needed => return Ok(serde_json::json!({ "ok": true, "running": false })),
+            Err(_) => start_service()?,
+        }
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            std::thread::sleep(Duration::from_millis(150));
+            match send_to_service(&request) {
+                Ok(response) => return Ok(response),
+                Err(error) if Instant::now() > deadline => {
+                    return Err(format!("The background service did not start: {error}"))
+                }
+                Err(_) => continue,
+            }
+        }
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![settings_location, read_settings, write_settings, run_engine])
+        .invoke_handler(tauri::generate_handler![settings_location, read_settings, write_settings, run_engine, service_request])
         .run(tauri::generate_context!())
         .expect("error while running the Email Cleaner settings app");
 }
