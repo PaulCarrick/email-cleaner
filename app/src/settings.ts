@@ -1,6 +1,6 @@
 // The settings file, as the C++ engine reads it. Fields the app does not know are kept as they are.
 
-export type AccountType = "outlook" | "icloud" | "imap";
+export type AccountType = "outlook" | "gmail" | "icloud" | "imap";
 
 export interface ProviderSettings {
   host?: string;
@@ -15,7 +15,7 @@ export interface ProviderSettings {
 export interface AccountSettings {
   name: string;
   emailAddress: string;
-  provider: "outlook" | "imap";
+  provider: "outlook" | "gmail" | "imap";
   // Used only by this app, to show the right fields and defaults.
   accountType?: AccountType;
   providerSettings?: ProviderSettings;
@@ -38,6 +38,7 @@ export interface Settings {
   verificationPhrases: string[];
   gemini: GeminiSettings;
   microsoft: { applicationClientIdentifier: string; tenant: string };
+  google: { applicationClientIdentifier: string };
   moveLogPath: string;
   [key: string]: unknown;
 }
@@ -45,9 +46,13 @@ export interface Settings {
 export interface AccountTypeDescription {
   label: string;
   description: string;
-  provider: "outlook" | "imap";
+  provider: "outlook" | "gmail" | "imap";
+  // Shown for accounts that sign in through the browser instead of a password.
+  signInName?: string;
   defaultHost: string;
   usesPassword: boolean;
+  // Where to create the password this provider accepts over IMAP, when it is not the normal one.
+  passwordHelp?: { text: string; url: string; linkText: string };
 }
 
 export const accountTypes: Record<AccountType, AccountTypeDescription> = {
@@ -55,7 +60,16 @@ export const accountTypes: Record<AccountType, AccountTypeDescription> = {
     label: "Outlook or Microsoft 365",
     description: "Outlook.com, Hotmail, Live, work and school. Sign in with Microsoft.",
     provider: "outlook",
+    signInName: "Microsoft",
     defaultHost: "outlook.office365.com",
+    usesPassword: false,
+  },
+  gmail: {
+    label: "Gmail",
+    description: "Gmail and Google Workspace. Sign in with Google.",
+    provider: "gmail",
+    signInName: "Google",
+    defaultHost: "imap.gmail.com",
     usesPassword: false,
   },
   icloud: {
@@ -64,6 +78,11 @@ export const accountTypes: Record<AccountType, AccountTypeDescription> = {
     provider: "imap",
     defaultHost: "imap.mail.me.com",
     usesPassword: true,
+    passwordHelp: {
+      text: "iCloud needs an app-specific password, not your Apple Account password.",
+      url: "https://account.apple.com/account/manage",
+      linkText: "Create one at account.apple.com",
+    },
   },
   imap: {
     label: "Other (IMAP)",
@@ -109,6 +128,7 @@ export function createDefaultSettings(): Settings {
       maximumCharactersPerMessage: 4000,
     },
     microsoft: { applicationClientIdentifier: "", tenant: "common" },
+    google: { applicationClientIdentifier: "" },
     moveLogPath: "~/.config/email-cleaner/move-log.jsonl",
   };
 }
@@ -121,22 +141,53 @@ export function normalizeSettings(raw: Partial<Settings>): Settings {
     ...raw,
     gemini: { ...defaults.gemini, ...(raw.gemini ?? {}) },
     microsoft: { ...defaults.microsoft, ...(raw.microsoft ?? {}) },
+    google: { ...defaults.google, ...(raw.google ?? {}) },
     accounts: (raw.accounts ?? []).map((account) => ({ ...account })),
   };
   // The engine always adds the duplicates folder itself, so it is not shown in the list.
   settings.excludedFolders = settings.excludedFolders.filter((folder) => folder !== settings.duplicatesFolderName);
   for (const account of settings.accounts) {
     account.provider = account.provider ?? "outlook";
-    account.accountType = account.accountType ?? guessAccountType(account);
+    // "Other" accounts pointed at Gmail or iCloud are shown as those types.
+    if (!account.accountType || account.accountType === "imap") {
+      account.accountType = guessAccountType(account);
+    }
+    // Gmail accounts set up with a password move to Google's browser sign-in.
+    if (account.accountType === "gmail" && account.provider !== "gmail") {
+      account.provider = "gmail";
+      const { userName: _userName, keychainService: _keychainService, ...rest } = account.providerSettings ?? {};
+      account.providerSettings = { ...rest, host: undefined };
+    }
   }
   return settings;
 }
 
 export function guessAccountType(account: AccountSettings): AccountType {
-  if (account.provider !== "imap") {
-    return "outlook";
+  if (account.provider === "outlook") return "outlook";
+  if (account.provider === "gmail") return "gmail";
+  const host = account.providerSettings?.host ?? "";
+  for (const type of ["gmail", "icloud"] as const) {
+    if (host === accountTypes[type].defaultHost) return type;
   }
-  return account.providerSettings?.host === accountTypes.icloud.defaultHost ? "icloud" : "imap";
+  return "imap";
+}
+
+const accountTypeByDomain: Record<string, AccountType> = {
+  "gmail.com": "gmail",
+  "googlemail.com": "gmail",
+  "icloud.com": "icloud",
+  "me.com": "icloud",
+  "mac.com": "icloud",
+  "outlook.com": "outlook",
+  "hotmail.com": "outlook",
+  "live.com": "outlook",
+  "msn.com": "outlook",
+};
+
+// The account type an email address most likely needs, when its domain is a well-known one.
+export function detectAccountType(emailAddress: string): AccountType | null {
+  const domain = emailAddress.toLowerCase().split("@")[1] ?? "";
+  return accountTypeByDomain[domain] ?? null;
 }
 
 export function accountServer(account: AccountSettings): string {
@@ -183,6 +234,9 @@ export function findSettingsProblems(settings: Settings): string[] {
   ) {
     problems.push("Outlook accounts need the Microsoft application ID (Accounts, Microsoft sign-in).");
   }
+  if (settings.accounts.some((account) => account.provider === "gmail") && !settings.google.applicationClientIdentifier.trim()) {
+    problems.push("Gmail accounts need the Google client ID (Accounts, Google sign-in).");
+  }
   if (!/^[\x20-\x7e]+$/.test(settings.duplicatesFolderName)) {
     problems.push("The duplicates folder name must use plain letters, numbers and punctuation.");
   }
@@ -199,6 +253,10 @@ export function serializeSettings(settings: Settings): string {
       if (value === "" || value === undefined || value === null) {
         delete providerSettings[key];
       }
+    }
+    // A user name equal to the email address is the default, so it is not written.
+    if (typeof providerSettings.userName === "string" && providerSettings.userName.toLowerCase() === account.emailAddress.toLowerCase()) {
+      delete providerSettings.userName;
     }
     account.providerSettings = providerSettings;
   }

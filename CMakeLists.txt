@@ -33,6 +33,7 @@ add_library(email_cleaner_core
   source/tls_transport.cpp
   source/http_client.cpp
   source/microsoft_authenticator.cpp
+  source/google_authenticator.cpp
   source/provider_factory.cpp
   source/keychain.cpp
   source/gemini_content_judge.cpp
@@ -73,6 +74,7 @@ if(EMAIL_CLEANER_BUILD_TESTS)
     tests/move_journal_tests.cpp
     tests/message_mover_tests.cpp
     tests/gemini_content_judge_tests.cpp
+    tests/google_authenticator_tests.cpp
   )
   target_link_libraries(email_cleaner_tests PRIVATE email_cleaner_core GTest::gtest_main)
   include(GoogleTest)

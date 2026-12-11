@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Settings } from "../settings";
-import { fetchRuns, findDeviceSignIn, listenToEngine, openExternal, runEngine, type RunSummary } from "../engine";
+import { fetchRuns, findDeviceSignIn, listenToEngine, runEngine, type BrowserSignIn, type RunSummary } from "../engine";
+import { SignInCard } from "./SignInCard";
 import { Icon, StatusPill } from "./ui";
 
 interface LogLine {
@@ -25,7 +26,7 @@ export function CleanPage(props: { settings: Settings; hasUnsavedChanges: boolea
   const { settings } = props;
   const [running, setRunning] = useState<null | "clean" | string>(null);
   const [lines, setLines] = useState<LogLine[]>([]);
-  const [deviceSignIn, setDeviceSignIn] = useState<{ url: string; code: string } | null>(null);
+  const [deviceSignIn, setDeviceSignIn] = useState<BrowserSignIn | null>(null);
   const [runs, setRuns] = useState<RunSummary[]>([]);
   const [exitCode, setExitCode] = useState<number | null>(null);
   const logEnd = useRef<HTMLDivElement>(null);
@@ -106,18 +107,7 @@ export function CleanPage(props: { settings: Settings; hasUnsavedChanges: boolea
         </div>
       </section>
 
-      {deviceSignIn && (
-        <div className="device-sign-in">
-          <div>
-            <div className="device-sign-in-title">Finish signing in with Microsoft</div>
-            <div className="field-hint">Open the Microsoft page and enter this code. Cleaning continues once you have signed in.</div>
-          </div>
-          <code className="device-code">{deviceSignIn.code}</code>
-          <button type="button" className="button primary" onClick={() => openExternal(deviceSignIn.url)}>
-            Open Microsoft <Icon name="external" size={16} />
-          </button>
-        </div>
-      )}
+      {deviceSignIn && <SignInCard signIn={deviceSignIn} waitingText="Cleaning continues once you have signed in." />}
 
       {(lines.length > 0 || running) && (
         <section className="card log-card">

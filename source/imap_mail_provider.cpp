@@ -14,9 +14,12 @@ namespace {
 constexpr std::size_t fetchBatchSize = 100;
 // Only the start of each message body is read while scanning; attachments usually come later.
 constexpr const char* scanFetchItems = "(UID FLAGS INTERNALDATE BODY.PEEK[HEADER] BODY.PEEK[TEXT]<0.65536>)";
+// Gmail shows one message under every label it has; X-GM-MSGID identifies the stored message.
+constexpr const char* gmailScanFetchItems =
+  "(UID FLAGS INTERNALDATE X-GM-MSGID BODY.PEEK[HEADER] BODY.PEEK[TEXT]<0.65536>)";
 
-const std::vector<std::string> specialUseAttributes = {"\\Trash", "\\Junk", "\\Sent", "\\Drafts",
-                                                       "\\All",   "\\Archive", "\\Flagged"};
+const std::vector<std::string> specialUseAttributes = {"\\Trash",   "\\Junk",    "\\Sent",     "\\Drafts",
+                                                       "\\All",     "\\Archive", "\\Flagged",  "\\Important"};
 
 std::string joinUniqueIdentifiers(const std::vector<std::uint32_t>& uniqueIdentifiers, std::size_t begin,
                                   std::size_t end) {
@@ -200,6 +203,8 @@ std::vector<ImapMailProvider::FetchedMessage> ImapMailProvider::fetchMessages(co
         }
       } else if (name == "INTERNALDATE") {
         fetched.internalDate = value.text;
+      } else if (name == "X-GM-MSGID") {
+        fetched.serverMessageKey = value.text;
       } else if (name.rfind("BODY[HEADER", 0) == 0) {
         fetched.headerSection = value.text;
       } else if (name.rfind("BODY[TEXT]", 0) == 0) {
@@ -230,6 +235,7 @@ EmailMessage ImapMailProvider::toEmailMessage(const FetchedMessage& fetched, con
   if (!fetched.internalDate.empty()) {
     message.receivedTime = parseInternalDate(fetched.internalDate);
   }
+  message.serverMessageKey = fetched.serverMessageKey;
   message.isRead = std::any_of(fetched.flags.begin(), fetched.flags.end(),
                                [](const std::string& flag) { return toLowerCase(flag) == "\\seen"; });
   return message;
@@ -299,10 +305,11 @@ std::vector<EmailMessage> ImapMailProvider::listMessages(const MailFolder& folde
   return withReconnect([&] {
     const std::uint32_t validity = selectMailbox(folder.identifier, true);
     const auto uniqueIdentifiers = searchUniqueIdentifiers("ALL");
+    const char* fetchItems = connection->hasCapability("X-GM-EXT-1") ? gmailScanFetchItems : scanFetchItems;
     std::vector<EmailMessage> messages;
     for (std::size_t begin = 0; begin < uniqueIdentifiers.size(); begin += fetchBatchSize) {
       const std::size_t end = std::min(begin + fetchBatchSize, uniqueIdentifiers.size());
-      for (const auto& fetched : fetchMessages(joinUniqueIdentifiers(uniqueIdentifiers, begin, end), scanFetchItems)) {
+      for (const auto& fetched : fetchMessages(joinUniqueIdentifiers(uniqueIdentifiers, begin, end), fetchItems)) {
         messages.push_back(toEmailMessage(fetched, folder, validity));
       }
     }

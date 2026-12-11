@@ -33,6 +33,15 @@ struct GeminiSettings {
   int maximumCharactersPerMessage = 4000;
 };
 
+struct GoogleSettings {
+  std::string applicationClientIdentifier;
+};
+
+// Where the Google OAuth client secret is kept. Google treats desktop-app secrets as
+// non-confidential, but it is kept out of the settings file like every other secret.
+inline constexpr const char* googleClientSecretKeychainService = "email-cleaner-google-client";
+inline constexpr const char* googleClientSecretKeychainAccount = "client-secret";
+
 struct Settings {
   std::string masterAccount;
   std::vector<AccountSettings> accounts;
@@ -42,6 +51,7 @@ struct Settings {
   std::vector<std::string> verificationPhrases;
   GeminiSettings gemini;
   MicrosoftSettings microsoft;
+  GoogleSettings google;
   std::filesystem::path moveLogPath;
 
   const AccountSettings& findAccount(const std::string& accountName) const;

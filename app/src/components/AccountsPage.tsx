@@ -5,13 +5,23 @@ import {
   defaultImapPort,
   defaultKeychainService,
   defaultMicrosoftScopes,
+  detectAccountType,
   makeAccountName,
   type AccountSettings,
   type AccountType,
   type ProviderSettings,
   type Settings,
 } from "../settings";
-import { findDeviceSignIn, listenToEngine, openExternal, testConnection, type ConnectionResult, type SecretStatus } from "../engine";
+import {
+  findDeviceSignIn,
+  listenToEngine,
+  openExternal,
+  testConnection,
+  type BrowserSignIn,
+  type ConnectionResult,
+  type SecretStatus,
+} from "../engine";
+import { SignInCard } from "./SignInCard";
 import { Disclosure, Icon, StatusPill, Tabs, TextField, Toggle } from "./ui";
 
 interface Props {
@@ -20,6 +30,8 @@ interface Props {
   secretStatus: SecretStatus;
   pendingPasswords: Record<string, string>;
   onPasswordChange: (accountName: string, password: string) => void;
+  pendingGoogleClientSecret: string;
+  onGoogleClientSecretChange: (secret: string) => void;
   hasUnsavedChanges: boolean;
 }
 
@@ -61,6 +73,7 @@ export function AccountsPage(props: Props) {
   };
 
   const usesMicrosoft = settings.accounts.some((account) => account.provider === "outlook");
+  const usesGoogle = settings.accounts.some((account) => account.provider === "gmail");
 
   return (
     <div className="page">
@@ -120,6 +133,35 @@ export function AccountsPage(props: Props) {
         </section>
       </div>
 
+      {usesGoogle && (
+        <section className="card">
+          <h2 className="card-title">
+            Google sign-in {props.secretStatus.googleClientSecret && <StatusPill tone="success">Secret saved in Keychain</StatusPill>}
+          </h2>
+          <p className="card-description">
+            Gmail accounts sign in through a Google Cloud OAuth client you create once. The README explains how. No app
+            password or 2-Step Verification is needed.
+          </p>
+          <TextField
+            label="Client ID"
+            value={settings.google.applicationClientIdentifier}
+            placeholder="123456789012-abc.apps.googleusercontent.com"
+            monospace
+            onChange={(value) => props.onChange({ ...settings, google: { applicationClientIdentifier: value.trim() } })}
+          />
+          <TextField
+            label="Client secret"
+            type="password"
+            value={props.pendingGoogleClientSecret}
+            placeholder={props.secretStatus.googleClientSecret ? "•••••••• saved in your Keychain" : "GOCSPX-…"}
+            autoComplete="new-password"
+            monospace
+            hint="Stored in your Mac's Keychain, never in the settings file."
+            onChange={(value) => props.onGoogleClientSecretChange(value.trim())}
+          />
+        </section>
+      )}
+
       {usesMicrosoft && (
         <section className="card">
           <h2 className="card-title">Microsoft sign-in</h2>
@@ -169,12 +211,13 @@ function AccountEditor(props: EditorProps) {
   const setProviderSetting = (key: keyof ProviderSettings, value: string | number | undefined) =>
     props.onChange((current) => ({ ...current, providerSettings: { ...(current.providerSettings ?? {}), [key]: value } }));
 
-  const changeType = (accountType: AccountType) =>
+  const changeType = (accountType: AccountType, emailAddress?: string) =>
     props.onChange((current) => {
       const description = accountTypes[accountType];
       const host = accountType === "imap" ? "" : description.defaultHost;
       return {
         ...current,
+        emailAddress: emailAddress ?? current.emailAddress,
         accountType,
         provider: description.provider,
         providerSettings: { ...(current.providerSettings ?? {}), host: accountType === "outlook" ? undefined : host },
@@ -225,7 +268,17 @@ function AccountEditor(props: EditorProps) {
             type="email"
             value={account.emailAddress}
             placeholder="you@example.com"
-            onChange={(value) => props.onChange((current) => ({ ...current, emailAddress: value.trim() }))}
+            onChange={(value) => {
+              const emailAddress = value.trim();
+              // Pick the matching account type for well-known domains, unless a server was set by hand.
+              const detected = detectAccountType(emailAddress);
+              const hostSetByHand = account.accountType === "imap" && !!providerSettings.host;
+              if (detected && detected !== account.accountType && !hostSetByHand) {
+                changeType(detected, emailAddress);
+              } else {
+                props.onChange((current) => ({ ...current, emailAddress }));
+              }
+            }}
           />
 
           {type.usesPassword ? (
@@ -236,9 +289,18 @@ function AccountEditor(props: EditorProps) {
               placeholder={props.hasSecret ? "•••••••• saved in your Keychain" : "Enter the password"}
               autoComplete="new-password"
               hint={
-                account.accountType === "icloud"
-                  ? "Use an app-specific password. It is stored in your Mac's Keychain, never in the settings file."
-                  : "Stored in your Mac's Keychain, never in the settings file."
+                <>
+                  {type.passwordHelp && (
+                    <>
+                      {type.passwordHelp.text}{" "}
+                      <button type="button" className="link" onClick={() => openExternal(type.passwordHelp!.url)}>
+                        {type.passwordHelp.linkText} <Icon name="external" size={13} />
+                      </button>
+                      <br />
+                    </>
+                  )}
+                  Stored in your Mac's Keychain, never in the settings file.
+                </>
               }
               onChange={props.onPasswordChange}
             />
@@ -247,7 +309,9 @@ function AccountEditor(props: EditorProps) {
               <span className="field-label">Sign-in</span>
               <div className="sign-in-row">
                 {props.hasSecret ? <StatusPill tone="success">Signed in</StatusPill> : <StatusPill tone="neutral">Not signed in yet</StatusPill>}
-                <span className="field-hint">You sign in with Microsoft in your browser. The sign-in is kept in your Keychain.</span>
+                <span className="field-hint">
+                  You sign in with {type.signInName} in your browser. The sign-in is kept in your Keychain.
+                </span>
               </div>
             </div>
           )}
@@ -259,7 +323,7 @@ function AccountEditor(props: EditorProps) {
             onChange={(checked) => checked && props.onMakeMaster()}
           />
 
-          <ConnectionTester account={account} hasUnsavedChanges={props.hasUnsavedChanges} usesMicrosoft={!type.usesPassword} />
+          <ConnectionTester account={account} hasUnsavedChanges={props.hasUnsavedChanges} usesBrowserSignIn={!type.usesPassword} />
 
           <div className="editor-footer">
             <button type="button" className="button danger-quiet" onClick={props.onRemove}>
@@ -292,6 +356,7 @@ function AccountEditor(props: EditorProps) {
             label="User name"
             value={providerSettings.userName ?? ""}
             placeholder={account.emailAddress || "Same as the email address"}
+            hint="Leave empty to sign in with the full email address."
             onChange={(value) => setProviderSetting("userName", value.trim() || undefined)}
           />
           {type.usesPassword ? (
@@ -338,10 +403,10 @@ function Field(props: { label: string; value: string }) {
   );
 }
 
-function ConnectionTester(props: { account: AccountSettings; hasUnsavedChanges: boolean; usesMicrosoft: boolean }) {
+function ConnectionTester(props: { account: AccountSettings; hasUnsavedChanges: boolean; usesBrowserSignIn: boolean }) {
   const [state, setState] = useState<"idle" | "testing" | "done">("idle");
   const [result, setResult] = useState<ConnectionResult | null>(null);
-  const [deviceSignIn, setDeviceSignIn] = useState<{ url: string; code: string } | null>(null);
+  const [deviceSignIn, setDeviceSignIn] = useState<BrowserSignIn | null>(null);
   const streamIdentifier = `test-${props.account.name}`;
 
   useEffect(() => {
@@ -373,7 +438,7 @@ function ConnectionTester(props: { account: AccountSettings; hasUnsavedChanges: 
       <div className="connection-row">
         <button type="button" className="button secondary" disabled={state === "testing" || props.hasUnsavedChanges} onClick={run}>
           {state === "testing" ? <span className="spinner" /> : <Icon name="check" />}
-          {props.usesMicrosoft ? "Sign in and test" : "Test connection"}
+          {props.usesBrowserSignIn ? "Sign in and test" : "Test connection"}
         </button>
         {props.hasUnsavedChanges && <span className="field-hint">Save your changes first.</span>}
         {result?.ok && (
@@ -382,18 +447,7 @@ function ConnectionTester(props: { account: AccountSettings; hasUnsavedChanges: 
           </StatusPill>
         )}
       </div>
-      {deviceSignIn && (
-        <div className="device-sign-in">
-          <div>
-            <div className="device-sign-in-title">Finish signing in with Microsoft</div>
-            <div className="field-hint">Open the Microsoft page and enter this code.</div>
-          </div>
-          <code className="device-code">{deviceSignIn.code}</code>
-          <button type="button" className="button primary" onClick={() => openExternal(deviceSignIn.url)}>
-            Open Microsoft <Icon name="external" size={16} />
-          </button>
-        </div>
-      )}
+      {deviceSignIn && <SignInCard signIn={deviceSignIn} waitingText="The test continues once you have signed in." />}
       {result && !result.ok && <div className="notice danger">{result.error}</div>}
     </div>
   );

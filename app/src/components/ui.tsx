@@ -32,6 +32,10 @@ export function TextField(props: {
         value={props.value}
         placeholder={props.placeholder}
         autoComplete={props.autoComplete ?? "off"}
+        autoCorrect="off"
+        autoCapitalize="off"
+        data-1p-ignore
+        data-lpignore="true"
         spellCheck={false}
         onChange={(event) => props.onChange(event.target.value)}
       />

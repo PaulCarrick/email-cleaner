@@ -2,7 +2,9 @@
 
 #include <cstdlib>
 #include <stdexcept>
+#include <vector>
 
+#include "email_cleaner/google_authenticator.hpp"
 #include "email_cleaner/imap_mail_provider.hpp"
 #include "email_cleaner/keychain.hpp"
 #include "email_cleaner/microsoft_authenticator.hpp"
@@ -52,9 +54,15 @@ std::function<std::string()> passwordSourceFor(const AccountSettings& account, c
       return std::string(password);
     };
   }
-  const auto location = keychainLocationForAccount(account);
   (void)server;
-  return [location] { return readPasswordFromKeychain(location.service, location.account); };
+  return [account] {
+    const std::string password = readAccountSecret(account);
+    if (password.empty()) {
+      throw std::runtime_error("No password is saved for " + account.emailAddress +
+                               ". Enter it in the account's Password field in Email Cleaner and save.");
+    }
+    return password;
+  };
 }
 
 }  // namespace
@@ -63,8 +71,59 @@ KeychainLocation keychainLocationForAccount(const AccountSettings& account) {
   if (account.provider == "outlook") {
     return {MicrosoftAuthenticator::keychainService, account.emailAddress};
   }
-  return {account.providerSettings.value("keychainService", std::string(defaultKeychainService)),
-          account.providerSettings.value("userName", account.emailAddress)};
+  if (account.provider == "gmail") {
+    return {GoogleAuthenticator::keychainService, account.emailAddress};
+  }
+  return {account.providerSettings.value("keychainService", std::string(defaultKeychainService)), account.name};
+}
+
+namespace {
+
+// Places where earlier versions filed an IMAP password.
+std::vector<KeychainLocation> legacyKeychainLocations(const AccountSettings& account) {
+  if (account.provider == "outlook" || account.provider == "gmail") {
+    return {};
+  }
+  const auto current = keychainLocationForAccount(account);
+  std::vector<KeychainLocation> locations;
+  for (const auto& legacyAccount :
+       {account.providerSettings.value("userName", account.emailAddress), account.emailAddress}) {
+    if (legacyAccount != current.account) {
+      locations.push_back({current.service, legacyAccount});
+    }
+  }
+  return locations;
+}
+
+}  // namespace
+
+std::string readAccountSecret(const AccountSettings& account) {
+  const auto current = keychainLocationForAccount(account);
+  std::string secret = readPasswordFromKeychainIfPresent(current.service, current.account);
+  if (!secret.empty()) {
+    return secret;
+  }
+  for (const auto& legacy : legacyKeychainLocations(account)) {
+    secret = readPasswordFromKeychainIfPresent(legacy.service, legacy.account);
+    if (!secret.empty()) {
+      writePasswordToKeychain(current.service, current.account, secret);
+      deletePasswordFromKeychain(legacy.service, legacy.account);
+      return secret;
+    }
+  }
+  return {};
+}
+
+void saveAccountSecret(const AccountSettings& account, const std::string& secret) {
+  const auto current = keychainLocationForAccount(account);
+  for (const auto& legacy : legacyKeychainLocations(account)) {
+    deletePasswordFromKeychain(legacy.service, legacy.account);
+  }
+  if (secret.empty()) {
+    deletePasswordFromKeychain(current.service, current.account);
+  } else {
+    writePasswordToKeychain(current.service, current.account, secret);
+  }
 }
 
 std::unique_ptr<MailProvider> createMailProvider(const HttpClient& httpClient, const Settings& settings,
@@ -75,6 +134,13 @@ std::unique_ptr<MailProvider> createMailProvider(const HttpClient& httpClient, c
     auto authenticator = std::make_unique<MicrosoftAuthenticator>(httpClient, settings.microsoft, account, scopes);
     return std::make_unique<ImapProviderWithSignIn>(account, std::move(serverSettings), std::move(authenticator));
   }
+  if (account.provider == "gmail") {
+    auto serverSettings = readServerSettings(account, "imap.gmail.com");
+    // Google's sign-in is for the email address, so that is always the IMAP user name.
+    serverSettings.userName = account.emailAddress;
+    auto authenticator = std::make_unique<GoogleAuthenticator>(httpClient, settings.google, account);
+    return std::make_unique<ImapProviderWithSignIn>(account, std::move(serverSettings), std::move(authenticator));
+  }
   if (account.provider == "imap") {
     auto serverSettings = readServerSettings(account, "");
     auto passwordSource = passwordSourceFor(account, serverSettings);
@@ -83,7 +149,7 @@ std::unique_ptr<MailProvider> createMailProvider(const HttpClient& httpClient, c
                                               [] { return std::make_unique<TlsTransport>(); });
   }
   throw std::runtime_error("Account \"" + account.name + "\" uses provider \"" + account.provider +
-                           "\", which is not supported yet. Supported providers: outlook, imap");
+                           "\", which is not supported yet. Supported providers: outlook, gmail, imap");
 }
 
 }  // namespace email_cleaner

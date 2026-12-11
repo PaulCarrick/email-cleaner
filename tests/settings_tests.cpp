@@ -86,6 +86,20 @@ TEST(SettingsTests, ImapAccountsNeedHostAndNoPassword) {
   EXPECT_EQ(settings.accounts.front().providerSettings.at("userName"), "me");
 }
 
+TEST(SettingsTests, GmailAccountsNeedGoogleApplication) {
+  EXPECT_THROW(email_cleaner::parseSettings(R"({
+    "masterAccount": "g",
+    "accounts": [{"name": "g", "emailAddress": "me@gmail.com", "provider": "gmail"}]
+  })"),
+               std::runtime_error);
+  const auto settings = email_cleaner::parseSettings(R"({
+    "masterAccount": "g",
+    "google": {"applicationClientIdentifier": "id.apps.googleusercontent.com"},
+    "accounts": [{"name": "g", "emailAddress": "me@gmail.com", "provider": "gmail"}]
+  })");
+  EXPECT_EQ(settings.google.applicationClientIdentifier, "id.apps.googleusercontent.com");
+}
+
 TEST(SettingsTests, RejectsUnknownProvider) {
   EXPECT_THROW(email_cleaner::parseSettings(R"({
     "masterAccount": "a",

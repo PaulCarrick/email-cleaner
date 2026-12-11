@@ -90,6 +90,9 @@ Settings parseSettings(const std::string& jsonText) {
       microsoftDocument.value("applicationClientIdentifier", std::string());
     settings.microsoft.tenant = microsoftDocument.value("tenant", settings.microsoft.tenant);
 
+    const auto googleDocument = document.value("google", nlohmann::json::object());
+    settings.google.applicationClientIdentifier = googleDocument.value("applicationClientIdentifier", std::string());
+
     settings.moveLogPath =
       expandHomeDirectory(document.value("moveLogPath", std::string("~/.config/email-cleaner/move-log.jsonl")));
   } catch (const nlohmann::json::exception& error) {
@@ -105,6 +108,7 @@ Settings parseSettings(const std::string& jsonText) {
 
   std::set<std::string> accountNames;
   bool usesMicrosoftSignIn = false;
+  bool usesGoogleSignIn = false;
   for (const auto& account : settings.accounts) {
     requireCondition(!account.name.empty(), "an account has an empty name");
     requireCondition(account.name.find_first_of("/\\") == std::string::npos,
@@ -113,6 +117,8 @@ Settings parseSettings(const std::string& jsonText) {
     requireCondition(accountNames.insert(account.name).second, "account name \"" + account.name + "\" is repeated");
     if (account.provider == "outlook") {
       usesMicrosoftSignIn = true;
+    } else if (account.provider == "gmail") {
+      usesGoogleSignIn = true;
     } else if (account.provider == "imap") {
       requireCondition(account.providerSettings.is_object() &&
                          !account.providerSettings.value("host", std::string()).empty(),
@@ -122,7 +128,7 @@ Settings parseSettings(const std::string& jsonText) {
                          "\" has a password in the settings file; store it in the Keychain instead");
     } else {
       requireCondition(false, "account \"" + account.name + "\" has unknown provider \"" + account.provider +
-                                "\" (supported: outlook, imap)");
+                                "\" (supported: outlook, gmail, imap)");
     }
   }
   requireCondition(accountNames.count(settings.masterAccount) == 1,
@@ -130,6 +136,11 @@ Settings parseSettings(const std::string& jsonText) {
   if (usesMicrosoftSignIn) {
     requireCondition(!settings.microsoft.applicationClientIdentifier.empty(),
                      "microsoft.applicationClientIdentifier is required for Outlook accounts");
+  }
+
+  if (usesGoogleSignIn) {
+    requireCondition(!settings.google.applicationClientIdentifier.empty(),
+                     "google.applicationClientIdentifier is required for Gmail accounts");
   }
 
   // The duplicates folder is never scanned, or moved messages would be found again.

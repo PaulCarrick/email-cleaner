@@ -26,6 +26,9 @@ struct EmailMessage {
   std::string bodyText;
   std::chrono::sys_seconds receivedTime{};
   bool isRead = false;
+  // Set when the server shows one message in several folders (Gmail labels): every copy with
+  // the same key in an account is the same stored message, not a duplicate.
+  std::string serverMessageKey;
 };
 
 enum class CleanupReason { Duplicate, OldVerificationCode };

@@ -47,13 +47,15 @@ const char* verificationInstructions =
 
 }  // namespace
 
-GeminiContentJudge::GeminiContentJudge(const HttpClient& httpClient, const GeminiSettings& settings)
+GeminiContentJudge::GeminiContentJudge(const HttpClient& httpClient, const GeminiSettings& settings,
+                                       KeySource keychainKeySource)
   : httpClient(httpClient), settings(settings) {
   const char* key = std::getenv(settings.apiKeyEnvironmentVariable.c_str());
   if (key != nullptr && *key != '\0') {
     apiKey = key;
   } else {
-    apiKey = readPasswordFromKeychainIfPresent(geminiKeychainService, geminiKeychainAccount);
+    apiKey = keychainKeySource ? keychainKeySource()
+                               : readPasswordFromKeychainIfPresent(geminiKeychainService, geminiKeychainAccount);
   }
   if (apiKey.empty()) {
     throw std::runtime_error("Gemini is enabled but no API key was found in the environment variable " +

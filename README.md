@@ -8,9 +8,11 @@ anything, and every move is logged so it can be undone.
 ## How it works
 
 1. Connects to every account in the settings file. Accounts are reached through **providers**,
-   one per vendor or platform. Today there are two: `outlook` (Outlook.com and Microsoft 365
-   over IMAP with Microsoft sign-in), which is what Outlook for Mac shows, and `imap` (any IMAP
-   server with a password kept in the macOS Keychain). Gmail, iCloud/Mac Mail
+   one per vendor or platform. Today there are three: `outlook` (Outlook.com and Microsoft 365
+   over IMAP with Microsoft sign-in), which is what Outlook for Mac shows, `gmail` (Gmail over IMAP
+   with Google sign-in), and `imap` (any IMAP server with a password kept in the macOS Keychain).
+   Gmail's All Mail, Starred and Important views are never scanned, and a message with several
+   Gmail labels counts once. Gmail, iCloud/Mac Mail
    and others are added as new providers without changing the rest of the program
    (see `include/email_cleaner/mail_provider.hpp` and `source/provider_factory.cpp`).
 2. Reads every folder, including Sent and Drafts, except the ones in `excludedFolders`
@@ -104,6 +106,31 @@ so later runs reuse the sign-in. To sign in again, delete that Keychain item:
 security delete-generic-password -s email-cleaner-microsoft-sign-in -a you@outlook.com
 ```
 
+### Set up Google sign-in for Gmail
+
+Gmail accounts use Google's browser sign-in, so you need no app password and no 2-Step
+Verification. Google requires an OAuth client, which you create once in Google Cloud:
+
+1. Open https://console.cloud.google.com and pick a project (or create one, for example
+   `email-cleaner`).
+2. Open **APIs & Services**, **Library**, search for **Gmail API**, and click **Enable**.
+3. Open **Google Auth Platform** (also reached from **APIs & Services**, **OAuth consent screen**):
+   - **Branding:** app name `Email Cleaner`, your email address as the support and developer contact.
+   - **Audience:** user type **External**. Under **Test users**, add every Gmail address you will clean.
+   - **Data Access:** **Add or remove scopes**, and add `https://mail.google.com/` by hand
+     ("Manually add scopes") if it is not in the list. Save.
+4. Open **Clients**, **Create client**, choose **Desktop app**, name it `Email Cleaner`, and create it.
+5. Copy the **Client ID** and **Client secret** into Email Cleaner under **Accounts**, **Google sign-in**,
+   and save. The secret goes to the Keychain.
+
+While the app's publishing status is **Testing**, Google ends the sign-in after 7 days, and Email
+Cleaner opens the Google sign-in page again on the next run. To stop that, click **Publish app** on
+the **Audience** page. Google does not review an app that only its owner uses, but the sign-in page
+then says "Google hasn't verified this app": click **Advanced** and **Go to Email Cleaner** to continue.
+
+The first sign-in opens your browser at Google's page. Afterwards the refresh token is kept in
+the Keychain (service `email-cleaner-google-sign-in`).
+
 ### Gemini
 
 Create an API key at https://aistudio.google.com/apikey and put it in the environment, not in
@@ -159,10 +186,11 @@ app-specific password:
 ```
 
 The password comes from the macOS Keychain, stored as a generic password with service
-`email-cleaner` and the user name as the account. Add it once with:
+`email-cleaner` and the account's internal `name` as the Keychain account, so editing the email
+address or user name keeps it. The settings app saves it for you. Add it once with:
 
 ```bash
-security add-generic-password -s email-cleaner -a you@icloud.com -w
+security add-generic-password -s email-cleaner -a icloud -w
 ```
 
 `security` prompts for the password, so it does not end up in your shell history.

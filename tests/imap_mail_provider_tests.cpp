@@ -163,3 +163,25 @@ TEST(ImapMailProviderTests, ReportsRefusedPasswordWithoutShowingIt) {
     EXPECT_NE(std::string(error.what()).find("failed"), std::string::npos) << error.what();
   }
 }
+
+TEST(ImapMailProviderTests, ReadsGmailMessageKeyWhenServerSupportsIt) {
+  ProviderFixture fixture;
+  const std::string authentication =
+    email_cleaner::encodeBase64(std::string("user=me@outlook.com\x01") + "auth=Bearer token\x01\x01");
+  const std::string header = "Subject: Hi\r\n\r\n";
+  fixture.steps = {
+    {"", "* OK Gimap ready\r\n"},
+    {"A0001 CAPABILITY", "* CAPABILITY IMAP4rev1 X-GM-EXT-1 AUTH=XOAUTH2\r\nA0001 OK done\r\n"},
+    {"A0002 AUTHENTICATE XOAUTH2 " + authentication, "A0002 OK authenticated\r\n"},
+    {"A0003 CAPABILITY", "* CAPABILITY IMAP4rev1 X-GM-EXT-1 UIDPLUS MOVE\r\nA0003 OK done\r\n"},
+    {"A0004 EXAMINE \"INBOX\"", "* OK [UIDVALIDITY 1] ok\r\nA0004 OK done\r\n"},
+    {"A0005 UID SEARCH ALL", "* SEARCH 4\r\nA0005 OK done\r\n"},
+    {"A0006 UID FETCH 4 (UID FLAGS INTERNALDATE X-GM-MSGID BODY.PEEK[HEADER] BODY.PEEK[TEXT]<0.65536>)",
+     "* 1 FETCH (UID 4 FLAGS () INTERNALDATE \"01-Jan-2026 10:00:00 +0000\" X-GM-MSGID 1278455344230334865 "
+     "BODY[HEADER] {" + std::to_string(header.size()) + "}\r\n" + header + " BODY[TEXT]<0> {4}\r\nbody)\r\nA0006 OK done\r\n"},
+  };
+  fixture.provider.connect();
+  const auto messages = fixture.provider.listMessages({"INBOX", "INBOX", "INBOX", ""});
+  ASSERT_EQ(messages.size(), 1u);
+  EXPECT_EQ(messages[0].serverMessageKey, "1278455344230334865");
+}

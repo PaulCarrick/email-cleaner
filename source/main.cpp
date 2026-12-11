@@ -25,7 +25,7 @@ void printUsage() {
                "  email-cleaner list-runs [--settings PATH]\n"
                "  email-cleaner check-settings [--settings PATH]\n"
                "  email-cleaner test-connection --account NAME [--settings PATH]\n"
-               "  email-cleaner set-secret (--account NAME | --gemini) [--settings PATH]\n"
+               "  email-cleaner set-secret (--account NAME | --gemini | --google-client-secret) [--settings PATH]\n"
                "  email-cleaner secret-status [--settings PATH]\n"
                "\n"
                "clean (the default) scans every account in the settings file and moves duplicate\n"
@@ -47,6 +47,7 @@ struct CommandLine {
   std::string runIdentifier;
   std::string accountName;
   bool gemini = false;
+  bool googleClientSecret = false;
 };
 
 const std::vector<std::string> knownCommands = {"clean",          "restore",         "list-runs",  "check-settings",
@@ -66,6 +67,8 @@ bool parseCommandLine(int argumentCount, char* argumentValues[], CommandLine& co
       commandLine.accountName = argumentValues[++argumentIndex];
     } else if (argument == "--gemini") {
       commandLine.gemini = true;
+    } else if (argument == "--google-client-secret") {
+      commandLine.googleClientSecret = true;
     } else {
       std::cerr << "Unknown argument: " << argument << "\n\n";
       return false;
@@ -97,23 +100,24 @@ int setSecret(const Settings& settings, const CommandLine& commandLine) {
   if (!secret.empty() && secret.back() == '\r') {
     secret.pop_back();
   }
-  email_cleaner::KeychainLocation location;
-  if (commandLine.gemini) {
-    location = {email_cleaner::geminiKeychainService, email_cleaner::geminiKeychainAccount};
+  if (commandLine.gemini || commandLine.googleClientSecret) {
+    const char* service =
+      commandLine.gemini ? email_cleaner::geminiKeychainService : email_cleaner::googleClientSecretKeychainService;
+    const char* keychainAccount =
+      commandLine.gemini ? email_cleaner::geminiKeychainAccount : email_cleaner::googleClientSecretKeychainAccount;
+    if (secret.empty()) {
+      email_cleaner::deletePasswordFromKeychain(service, keychainAccount);
+    } else {
+      email_cleaner::writePasswordToKeychain(service, keychainAccount, secret);
+    }
   } else {
     const auto& account = settings.findAccount(commandLine.accountName);
-    location = email_cleaner::keychainLocationForAccount(account);
-    if (account.provider == "outlook" && !secret.empty()) {
-      throw std::runtime_error("Outlook accounts sign in through Microsoft; they have no password to save");
+    if ((account.provider == "outlook" || account.provider == "gmail") && !secret.empty()) {
+      throw std::runtime_error("This account signs in through its browser sign-in; it has no password to save");
     }
+    email_cleaner::saveAccountSecret(account, secret);
   }
-  if (secret.empty()) {
-    email_cleaner::deletePasswordFromKeychain(location.service, location.account);
-    std::cout << "Removed.\n";
-  } else {
-    email_cleaner::writePasswordToKeychain(location.service, location.account, secret);
-    std::cout << "Saved.\n";
-  }
+  std::cout << (secret.empty() ? "Removed.\n" : "Saved.\n");
   return 0;
 }
 
@@ -122,11 +126,13 @@ int printSecretStatus(const Settings& settings) {
   status["gemini"] = !email_cleaner::readPasswordFromKeychainIfPresent(email_cleaner::geminiKeychainService,
                                                                       email_cleaner::geminiKeychainAccount)
                         .empty();
+  status["googleClientSecret"] = !email_cleaner::readPasswordFromKeychainIfPresent(
+                                    email_cleaner::googleClientSecretKeychainService,
+                                    email_cleaner::googleClientSecretKeychainAccount)
+                                    .empty();
   status["accounts"] = nlohmann::json::object();
   for (const auto& account : settings.accounts) {
-    const auto location = email_cleaner::keychainLocationForAccount(account);
-    status["accounts"][account.name] =
-      !email_cleaner::readPasswordFromKeychainIfPresent(location.service, location.account).empty();
+    status["accounts"][account.name] = !email_cleaner::readAccountSecret(account).empty();
   }
   std::cout << status.dump() << "\n";
   return 0;

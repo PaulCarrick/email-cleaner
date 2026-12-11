@@ -10,6 +10,7 @@ import {
   readSettingsText,
   saveAccountSecret,
   saveGeminiKey,
+  saveGoogleClientSecret,
   settingsLocation,
   writeSettingsText,
   type SecretStatus,
@@ -38,6 +39,7 @@ export default function App() {
   const [settings, setSettings] = useState<Settings>(createDefaultSettings());
   const [pendingPasswords, setPendingPasswords] = useState<Record<string, string>>({});
   const [pendingGeminiKey, setPendingGeminiKey] = useState("");
+  const [pendingGoogleClientSecret, setPendingGoogleClientSecret] = useState("");
   const [secretStatus, setSecretStatus] = useState<SecretStatus>({ gemini: false, accounts: {} });
   const [location, setLocation] = useState("");
   const [saving, setSaving] = useState(false);
@@ -63,13 +65,16 @@ export default function App() {
     [settings, savedSettings],
   );
   const hasUnsavedChanges =
-    settingsChanged || Object.values(pendingPasswords).some((password) => password !== "") || pendingGeminiKey !== "";
+    settingsChanged || Object.values(pendingPasswords).some((password) => password !== "") ||
+    pendingGeminiKey !== "" ||
+    pendingGoogleClientSecret !== "";
   const problems = findSettingsProblems(settings);
 
   const discard = () => {
     if (savedSettings) setSettings(savedSettings);
     setPendingPasswords({});
     setPendingGeminiKey("");
+    setPendingGoogleClientSecret("");
     setSaveError(null);
   };
 
@@ -102,11 +107,13 @@ export default function App() {
         await saveAccountSecret(accountName, password);
       }
       if (pendingGeminiKey) await saveGeminiKey(pendingGeminiKey);
+      if (pendingGoogleClientSecret) await saveGoogleClientSecret(pendingGoogleClientSecret);
 
       setSavedSettings(toSave);
       setSettings(toSave);
       setPendingPasswords({});
       setPendingGeminiKey("");
+      setPendingGoogleClientSecret("");
       await refreshSecretStatus();
       setSavedMessage(true);
       setTimeout(() => setSavedMessage(false), 2500);
@@ -153,6 +160,8 @@ export default function App() {
             secretStatus={secretStatus}
             pendingPasswords={pendingPasswords}
             onPasswordChange={(accountName, password) => setPendingPasswords({ ...pendingPasswords, [accountName]: password })}
+            pendingGoogleClientSecret={pendingGoogleClientSecret}
+            onGoogleClientSecretChange={setPendingGoogleClientSecret}
             hasUnsavedChanges={hasUnsavedChanges}
           />
         )}

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <string>
 
 #include <nlohmann/json_fwd.hpp>
@@ -14,7 +15,11 @@ namespace email_cleaner {
 // named in the settings, so the key never has to be written into the settings file.
 class GeminiContentJudge : public ContentJudge {
 public:
-  GeminiContentJudge(const HttpClient& httpClient, const GeminiSettings& settings);
+  using KeySource = std::function<std::string()>;
+
+  // keychainKeySource is asked for the key when the environment variable is not set; by default
+  // it reads the macOS Keychain.
+  GeminiContentJudge(const HttpClient& httpClient, const GeminiSettings& settings, KeySource keychainKeySource = {});
 
   std::vector<std::vector<std::size_t>> groupSameContent(const std::vector<EmailMessage>& messages) override;
   bool isVerificationCode(const EmailMessage& message) override;

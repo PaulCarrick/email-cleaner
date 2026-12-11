@@ -24,6 +24,7 @@ export interface RunSummary {
 
 export interface SecretStatus {
   gemini: boolean;
+  googleClientSecret?: boolean;
   accounts: Record<string, boolean>;
 }
 
@@ -118,6 +119,13 @@ export async function saveGeminiKey(key: string): Promise<void> {
   }
 }
 
+export async function saveGoogleClientSecret(secret: string): Promise<void> {
+  const result = await runEngine(["set-secret", "--google-client-secret"], secret);
+  if (result.exit_code !== 0) {
+    throw new Error(result.standard_error.replace(/^Error: /, "").trim());
+  }
+}
+
 export async function testConnection(accountName: string, streamIdentifier: string): Promise<ConnectionResult> {
   const result = await runEngine(["test-connection", "--account", accountName], undefined, streamIdentifier);
   return parseJsonOutput(result, { ok: false, error: result.standard_error.trim() || "No answer from the engine" });
@@ -125,9 +133,18 @@ export async function testConnection(accountName: string, streamIdentifier: stri
 
 // Microsoft's device sign-in prints a line such as "To sign in, use a web browser to open the
 // page https://microsoft.com/devicelogin and enter the code ABCD1234 to authenticate."
-export function findDeviceSignIn(line: string): { url: string; code: string } | null {
+export interface BrowserSignIn {
+  provider: "Microsoft" | "Google";
+  url: string;
+  // Microsoft's device sign-in shows a code to type; Google's sign-in opens the page directly.
+  code?: string;
+}
+
+export function findDeviceSignIn(line: string): BrowserSignIn | null {
+  const google = line.match(/sign in with Google, open this page in your browser: (https:\/\/\S+)/);
+  if (google) return { provider: "Google", url: google[1] };
   const match = line.match(/(https:\/\/\S+?)\s.*?code\s+([A-Z0-9-]{6,})/i);
-  return match ? { url: match[1], code: match[2] } : null;
+  return match ? { provider: "Microsoft", url: match[1], code: match[2] } : null;
 }
 
 // ----- Browser preview stand-in -----
@@ -147,7 +164,7 @@ async function previewEngine(engineArguments: string[], streamIdentifier?: strin
   const ok = (standard_output: string): EngineResult => ({ exit_code: 0, standard_output, standard_error: "" });
   switch (engineArguments[0]) {
     case "secret-status":
-      return ok(JSON.stringify({ gemini: true, accounts: { "paul": true, "paul-hotmail": false } }) + "\n");
+      return ok(JSON.stringify({ gemini: true, googleClientSecret: true, accounts: { "paul": true, "paul-hotmail": false } }) + "\n");
     case "list-runs":
       return ok(
         JSON.stringify([

@@ -77,18 +77,28 @@ int MailboxCleaner::clean() {
   std::vector<EmailMessage> allMessages;
   for (const auto& account : settings.accounts) {
     MailProvider& provider = *providers.byAccount.at(account.name);
-    // Deleted items are always skipped: originals moved out of other accounts are parked there.
+    // Always skipped: deleted items, where originals moved out of other accounts are parked, and
+    // views that show messages stored elsewhere (Gmail's All Mail, Starred and Important).
     auto excludedFolders = settings.excludedFolders;
     excludedFolders.push_back(provider.deletedItemsFolder().identifier);
+    for (const char* virtualFolder : {"\\All", "\\Flagged", "\\Important"}) {
+      excludedFolders.push_back(virtualFolder);
+    }
 
     std::size_t accountMessageCount = 0;
+    std::set<std::string> seenServerMessageKeys;
     for (const auto& folder : provider.listFolders()) {
       if (isExcludedFolder(folder, excludedFolders)) {
         continue;
       }
-      auto folderMessages = provider.listMessages(folder);
-      accountMessageCount += folderMessages.size();
-      allMessages.insert(allMessages.end(), folderMessages.begin(), folderMessages.end());
+      for (auto& message : provider.listMessages(folder)) {
+        // A message with several Gmail labels is listed once, from the first folder that has it.
+        if (!message.serverMessageKey.empty() && !seenServerMessageKeys.insert(message.serverMessageKey).second) {
+          continue;
+        }
+        ++accountMessageCount;
+        allMessages.push_back(std::move(message));
+      }
     }
     output << "Scanned " << accountMessageCount << " messages in \"" << account.name << "\"\n";
   }

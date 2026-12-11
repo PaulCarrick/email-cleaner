@@ -21,5 +21,6 @@ TEST(GeminiContentJudgeTests, RequiresApiKey) {
   email_cleaner::HttpClient httpClient;
   email_cleaner::GeminiSettings settings;
   settings.apiKeyEnvironmentVariable = "EMAIL_CLEANER_TEST_KEY_THAT_IS_NOT_SET";
-  EXPECT_THROW(email_cleaner::GeminiContentJudge(httpClient, settings), std::runtime_error);
+  EXPECT_THROW(email_cleaner::GeminiContentJudge(httpClient, settings, [] { return std::string(); }),
+               std::runtime_error);
 }

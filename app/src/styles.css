@@ -344,7 +344,7 @@ code { font-family: var(--mono); }
 .editor-body { display: grid; gap: 20px; padding: 22px 24px; }
 .editor-footer { border-top: 1px solid var(--border); padding-top: 14px; }
 
-.type-options { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.type-options { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
 .type-option {
   display: grid;
   gap: 4px;
@@ -445,3 +445,8 @@ code { font-family: var(--mono); }
   .accounts-layout { grid-template-columns: 1fr; }
   .type-options { grid-template-columns: 1fr; }
 }
+
+/* Long email addresses must shrink the editor, not push it off the screen. */
+.account-editor, .editor, .editor-body, .editor-body > *, .type-option { min-width: 0; }
+.editor { display: grid; grid-template-columns: minmax(0, 1fr); }
+.editor-header .tabs { flex: none; }

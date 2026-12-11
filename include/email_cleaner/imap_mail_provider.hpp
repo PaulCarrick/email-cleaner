@@ -55,6 +55,7 @@ private:
     std::uint32_t uniqueIdentifier = 0;
     std::vector<std::string> flags;
     std::string internalDate;
+    std::string serverMessageKey;
     std::string headerSection;
     std::string bodySection;
     std::string fullMessage;
