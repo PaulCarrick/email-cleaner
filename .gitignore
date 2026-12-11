@@ -4,3 +4,4 @@ cmake-build-*/
 *.token
 config.local.json
 config/settings.json
+local.cmake

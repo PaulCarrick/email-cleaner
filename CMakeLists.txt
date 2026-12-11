@@ -22,6 +22,18 @@ endif()
 find_package(OpenSSL 3 REQUIRED)
 find_package(Iconv REQUIRED)
 
+# Developer OAuth clients built into the program, from local.cmake or the environment.
+include(${CMAKE_SOURCE_DIR}/local.cmake OPTIONAL)
+foreach(credential EMAIL_CLEANER_GOOGLE_CLIENT_ID EMAIL_CLEANER_GOOGLE_CLIENT_SECRET)
+  if(NOT DEFINED ${credential} AND DEFINED ENV{${credential}})
+    set(${credential} "$ENV{${credential}}")
+  endif()
+  if(NOT ${credential} MATCHES "^[A-Za-z0-9._-]*$")
+    message(FATAL_ERROR "${credential} has unexpected characters")
+  endif()
+endforeach()
+configure_file(source/built_in_credentials.hpp.in ${CMAKE_BINARY_DIR}/generated/email_cleaner/built_in_credentials.hpp @ONLY)
+
 add_library(email_cleaner_core
   source/settings.cpp
   source/time_utilities.cpp
@@ -43,7 +55,7 @@ add_library(email_cleaner_core
   source/message_mover.cpp
   source/mailbox_cleaner.cpp
 )
-target_include_directories(email_cleaner_core PUBLIC include)
+target_include_directories(email_cleaner_core PUBLIC include ${CMAKE_BINARY_DIR}/generated)
 target_link_libraries(email_cleaner_core PUBLIC nlohmann_json::nlohmann_json CURL::libcurl OpenSSL::SSL Iconv::Iconv)
 if(APPLE)
   target_link_libraries(email_cleaner_core PUBLIC "-framework Security" "-framework CoreFoundation")

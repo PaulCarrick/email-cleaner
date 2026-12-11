@@ -450,3 +450,4 @@ code { font-family: var(--mono); }
 .account-editor, .editor, .editor-body, .editor-body > *, .type-option { min-width: 0; }
 .editor { display: grid; grid-template-columns: minmax(0, 1fr); }
 .editor-header .tabs { flex: none; }
+.field > .tabs { justify-self: start; }

@@ -25,6 +25,7 @@ export interface RunSummary {
 export interface SecretStatus {
   gemini: boolean;
   googleClientSecret?: boolean;
+  googleSignInAvailable?: boolean;
   accounts: Record<string, boolean>;
 }
 
@@ -164,7 +165,7 @@ async function previewEngine(engineArguments: string[], streamIdentifier?: strin
   const ok = (standard_output: string): EngineResult => ({ exit_code: 0, standard_output, standard_error: "" });
   switch (engineArguments[0]) {
     case "secret-status":
-      return ok(JSON.stringify({ gemini: true, googleClientSecret: true, accounts: { "paul": true, "paul-hotmail": false } }) + "\n");
+      return ok(JSON.stringify({ gemini: true, googleSignInAvailable: true, accounts: { "paul": true, "paul-hotmail": false } }) + "\n");
     case "list-runs":
       return ok(
         JSON.stringify([

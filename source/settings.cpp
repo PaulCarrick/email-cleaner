@@ -108,7 +108,6 @@ Settings parseSettings(const std::string& jsonText) {
 
   std::set<std::string> accountNames;
   bool usesMicrosoftSignIn = false;
-  bool usesGoogleSignIn = false;
   for (const auto& account : settings.accounts) {
     requireCondition(!account.name.empty(), "an account has an empty name");
     requireCondition(account.name.find_first_of("/\\") == std::string::npos,
@@ -118,7 +117,7 @@ Settings parseSettings(const std::string& jsonText) {
     if (account.provider == "outlook") {
       usesMicrosoftSignIn = true;
     } else if (account.provider == "gmail") {
-      usesGoogleSignIn = true;
+      // Signs in with Google; whether this build can do that is checked when signing in.
     } else if (account.provider == "imap") {
       requireCondition(account.providerSettings.is_object() &&
                          !account.providerSettings.value("host", std::string()).empty(),
@@ -138,10 +137,6 @@ Settings parseSettings(const std::string& jsonText) {
                      "microsoft.applicationClientIdentifier is required for Outlook accounts");
   }
 
-  if (usesGoogleSignIn) {
-    requireCondition(!settings.google.applicationClientIdentifier.empty(),
-                     "google.applicationClientIdentifier is required for Gmail accounts");
-  }
 
   // The duplicates folder is never scanned, or moved messages would be found again.
   settings.excludedFolders.push_back(settings.duplicatesFolderName);

@@ -66,10 +66,11 @@ export const accountTypes: Record<AccountType, AccountTypeDescription> = {
   },
   gmail: {
     label: "Gmail",
-    description: "Gmail and Google Workspace, with an app password.",
-    provider: "imap",
+    description: "Gmail and Google Workspace. Sign in with Google.",
+    provider: "gmail",
+    signInName: "Google",
     defaultHost: "imap.gmail.com",
-    usesPassword: true,
+    usesPassword: false,
     passwordHelp: {
       text: "Gmail needs an app password, not your normal password. App passwords need 2-Step Verification turned on in your Google account.",
       url: "https://myaccount.google.com/apppasswords",
@@ -158,11 +159,10 @@ export function normalizeSettings(raw: Partial<Settings>, migrate = true): Setti
     if (!account.accountType || account.accountType === "imap") {
       account.accountType = guessAccountType(account);
     }
-    // Gmail signs in with the full address and an app password over IMAP.
-    if (migrate && account.accountType === "gmail") {
-      const { userName: _userName, ...rest } = account.providerSettings ?? {};
-      account.provider = "imap";
-      account.providerSettings = { ...rest, host: accountTypes.gmail.defaultHost };
+    // Gmail always signs in with the full address, by Google sign-in or an app password.
+    if (migrate && account.accountType === "gmail" && account.providerSettings?.userName) {
+      const { userName: _userName, ...rest } = account.providerSettings;
+      account.providerSettings = rest;
     }
   }
   return settings;
@@ -217,7 +217,12 @@ export function makeAccountName(emailAddress: string, existingNames: string[]): 
 }
 
 // Problems that stop the settings from being saved, keyed by where they are shown.
-export function findSettingsProblems(settings: Settings): string[] {
+// Whether an account signs in with a password (rather than in the browser).
+export function accountUsesPassword(account: AccountSettings): boolean {
+  return account.provider === "imap";
+}
+
+export function findSettingsProblems(settings: Settings, googleSignInAvailable = true): string[] {
   const problems: string[] = [];
   if (settings.accounts.length === 0) {
     problems.push("Add at least one account.");
@@ -241,6 +246,9 @@ export function findSettingsProblems(settings: Settings): string[] {
     problems.push("Outlook accounts need the Microsoft application ID (Accounts, Microsoft sign-in).");
   }
 
+  if (!googleSignInAvailable && settings.accounts.some((account) => account.provider === "gmail")) {
+    problems.push("This copy of Email Cleaner has no Google sign-in. Switch the Gmail account to an app password.");
+  }
   if (!/^[\x20-\x7e]+$/.test(settings.duplicatesFolderName)) {
     problems.push("The duplicates folder name must use plain letters, numbers and punctuation.");
   }

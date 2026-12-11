@@ -25,6 +25,7 @@ private:
   std::string refreshAccessToken(const std::string& refreshToken);
   std::string signInWithBrowser();
   std::string storeTokensFromResponse(const std::string& responseBody);
+  std::string clientIdentifier() const;
   std::string clientSecret() const;
 
   const HttpClient& httpClient;
@@ -32,6 +33,9 @@ private:
   const AccountSettings& account;
   std::string cachedAccessToken;
 };
+
+// True when "Sign in with Google" can be used: the build has a client, or the settings name one.
+bool isGoogleSignInAvailable(const GoogleSettings& googleSettings);
 
 // Waits for the browser's redirect on a loopback port; exposed for tests.
 class LoopbackReceiver {

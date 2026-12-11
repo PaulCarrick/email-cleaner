@@ -5,6 +5,7 @@ import {
   defaultImapPort,
   defaultKeychainService,
   defaultMicrosoftScopes,
+  accountUsesPassword,
   detectAccountType,
   makeAccountName,
   type AccountSettings,
@@ -30,6 +31,7 @@ interface Props {
   secretStatus: SecretStatus;
   pendingPasswords: Record<string, string>;
   onPasswordChange: (accountName: string, password: string) => void;
+  googleSignInAvailable: boolean;
   hasUnsavedChanges: boolean;
 }
 
@@ -116,6 +118,7 @@ export function AccountsPage(props: Props) {
               pendingPassword={props.pendingPasswords[selected.name] ?? ""}
               onPasswordChange={(password) => props.onPasswordChange(selected.name, password)}
               hasUnsavedChanges={props.hasUnsavedChanges}
+              googleSignInAvailable={props.googleSignInAvailable}
             />
           ) : (
             <div className="empty-state">
@@ -168,6 +171,7 @@ interface EditorProps {
   pendingPassword: string;
   onPasswordChange: (password: string) => void;
   hasUnsavedChanges: boolean;
+  googleSignInAvailable: boolean;
 }
 
 function AccountEditor(props: EditorProps) {
@@ -175,6 +179,16 @@ function AccountEditor(props: EditorProps) {
   const [tab, setTab] = useState<"basic" | "advanced">("basic");
   const type = accountTypes[account.accountType ?? "outlook"];
   const providerSettings = account.providerSettings ?? {};
+  const usesPassword = accountUsesPassword(account);
+  const isGmail = account.accountType === "gmail";
+
+  // Gmail can sign in with Google (when this build has it) or with an app password.
+  const setGmailMethod = (method: "google" | "password") =>
+    props.onChange((current) => ({
+      ...current,
+      provider: method === "google" ? "gmail" : "imap",
+      providerSettings: { ...(current.providerSettings ?? {}), host: accountTypes.gmail.defaultHost },
+    }));
 
   const setProviderSetting = (key: keyof ProviderSettings, value: string | number | undefined) =>
     props.onChange((current) => ({ ...current, providerSettings: { ...(current.providerSettings ?? {}), [key]: value } }));
@@ -183,11 +197,12 @@ function AccountEditor(props: EditorProps) {
     props.onChange((current) => {
       const description = accountTypes[accountType];
       const host = accountType === "imap" ? "" : description.defaultHost;
+      const provider = accountType === "gmail" && !props.googleSignInAvailable ? "imap" : description.provider;
       return {
         ...current,
         emailAddress: emailAddress ?? current.emailAddress,
         accountType,
-        provider: description.provider,
+        provider,
         providerSettings: { ...(current.providerSettings ?? {}), host: accountType === "outlook" ? undefined : host },
       };
     });
@@ -249,7 +264,21 @@ function AccountEditor(props: EditorProps) {
             }}
           />
 
-          {type.usesPassword ? (
+          {isGmail && props.googleSignInAvailable && (
+            <div className="field">
+              <span className="field-label">Sign-in method</span>
+              <Tabs
+                value={usesPassword ? "password" : "google"}
+                onChange={setGmailMethod}
+                options={[
+                  { value: "google", label: "Sign in with Google" },
+                  { value: "password", label: "App password" },
+                ]}
+              />
+            </div>
+          )}
+
+          {usesPassword ? (
             <TextField
               label="Password"
               type="password"
@@ -291,7 +320,7 @@ function AccountEditor(props: EditorProps) {
             onChange={(checked) => checked && props.onMakeMaster()}
           />
 
-          <ConnectionTester account={account} hasUnsavedChanges={props.hasUnsavedChanges} usesBrowserSignIn={!type.usesPassword} />
+          <ConnectionTester account={account} hasUnsavedChanges={props.hasUnsavedChanges} usesBrowserSignIn={!usesPassword} />
 
           <div className="editor-footer">
             <button type="button" className="button danger-quiet" onClick={props.onRemove}>
@@ -320,6 +349,7 @@ function AccountEditor(props: EditorProps) {
               onChange={(value) => setProviderSetting("port", value ? Number(value) : undefined)}
             />
           </div>
+          {!isGmail && (
           <TextField
             label="User name"
             value={providerSettings.userName ?? ""}
@@ -327,7 +357,8 @@ function AccountEditor(props: EditorProps) {
             hint="Leave empty to sign in with the full email address."
             onChange={(value) => setProviderSetting("userName", value.trim() || undefined)}
           />
-          {type.usesPassword ? (
+          )}
+          {usesPassword ? (
             <div className="field-grid">
               <TextField
                 label="Keychain service"
@@ -345,7 +376,7 @@ function AccountEditor(props: EditorProps) {
                 onChange={(value) => setProviderSetting("passwordEnvironmentVariable", value.trim() || undefined)}
               />
             </div>
-          ) : (
+          ) : account.provider === "outlook" ? (
             <TextField
               label="Sign-in scopes"
               value={providerSettings.scopes ?? ""}
@@ -353,7 +384,7 @@ function AccountEditor(props: EditorProps) {
               monospace
               onChange={(value) => setProviderSetting("scopes", value.trim() || undefined)}
             />
-          )}
+          ) : null}
           <Field label="Internal name" value={account.name} />
         </div>
       )}

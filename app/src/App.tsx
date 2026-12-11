@@ -79,7 +79,7 @@ export default function App() {
   const hasUnsavedChanges =
     settingsChanged || Object.values(pendingPasswords).some((password) => password !== "") ||
     pendingGeminiKey !== "";
-  const problems = findSettingsProblems(settings);
+  const problems = findSettingsProblems(settings, secretStatus.googleSignInAvailable ?? true);
 
   const discard = () => {
     if (savedSettings) setSettings(savedSettings);
@@ -167,6 +167,7 @@ export default function App() {
             settings={settings}
             onChange={setSettings}
             secretStatus={secretStatus}
+            googleSignInAvailable={secretStatus.googleSignInAvailable ?? false}
             pendingPasswords={pendingPasswords}
             onPasswordChange={(accountName, password) => setPendingPasswords({ ...pendingPasswords, [accountName]: password })}
             hasUnsavedChanges={hasUnsavedChanges}
@@ -194,7 +195,7 @@ export default function App() {
                   <Icon name="check" /> Saved
                 </span>
               ) : migratedAccounts.length > 0 && problems.length === 0 ? (
-                <span>Your Gmail account now signs in with its full address. Save to start using it.</span>
+                <span>Your Gmail account now uses its full address. Save to start using it.</span>
               ) : problems.length > 0 ? (
                 <span className="text-warning">{problems[0]}</span>
               ) : (

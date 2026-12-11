@@ -15,6 +15,7 @@
 #include <openssl/rand.h>
 #include <openssl/sha.h>
 
+#include "email_cleaner/built_in_credentials.hpp"
 #include "email_cleaner/keychain.hpp"
 #include "email_cleaner/text_utilities.hpp"
 
@@ -191,13 +192,32 @@ GoogleAuthenticator::GoogleAuthenticator(const HttpClient& httpClient, const Goo
                                          const AccountSettings& account)
   : httpClient(httpClient), googleSettings(googleSettings), account(account) {}
 
-std::string GoogleAuthenticator::clientSecret() const {
-  const std::string secret =
-    readPasswordFromKeychainIfPresent(googleClientSecretKeychainService, googleClientSecretKeychainAccount);
-  if (secret.empty()) {
-    throw std::runtime_error("The Google client secret is not saved. Enter it under Google sign-in in Email Cleaner.");
+bool isGoogleSignInAvailable(const GoogleSettings& googleSettings) {
+  return !googleSettings.applicationClientIdentifier.empty() || *builtInGoogleClientIdentifier != '\0';
+}
+
+std::string GoogleAuthenticator::clientIdentifier() const {
+  if (!googleSettings.applicationClientIdentifier.empty()) {
+    return googleSettings.applicationClientIdentifier;
   }
-  return secret;
+  if (*builtInGoogleClientIdentifier == '\0') {
+    throw std::runtime_error("This copy of Email Cleaner was built without Google sign-in. Use an app password for " +
+                             account.emailAddress + ".");
+  }
+  return builtInGoogleClientIdentifier;
+}
+
+std::string GoogleAuthenticator::clientSecret() const {
+  // A client named in the settings keeps its secret in the Keychain; otherwise the built-in one is used.
+  if (!googleSettings.applicationClientIdentifier.empty()) {
+    const std::string secret =
+      readPasswordFromKeychainIfPresent(googleClientSecretKeychainService, googleClientSecretKeychainAccount);
+    if (secret.empty()) {
+      throw std::runtime_error("The secret for the Google client in the settings is not in the Keychain.");
+    }
+    return secret;
+  }
+  return builtInGoogleClientSecret;
 }
 
 std::string GoogleAuthenticator::accessToken(bool forceRefresh) {
@@ -220,7 +240,7 @@ std::string GoogleAuthenticator::accessToken(bool forceRefresh) {
 
 std::string GoogleAuthenticator::refreshAccessToken(const std::string& refreshToken) {
   const auto response = httpClient.postForm(tokenUrl, {
-    {"client_id", googleSettings.applicationClientIdentifier},
+    {"client_id", clientIdentifier()},
     {"client_secret", clientSecret()},
     {"grant_type", "refresh_token"},
     {"refresh_token", refreshToken},
@@ -239,7 +259,7 @@ std::string GoogleAuthenticator::signInWithBrowser() {
   const std::string state = randomBase64Url(16);
 
   const std::string url = std::string(authorizationUrl) +
-                          "?client_id=" + HttpClient::urlEncode(googleSettings.applicationClientIdentifier) +
+                          "?client_id=" + HttpClient::urlEncode(clientIdentifier()) +
                           "&redirect_uri=" + HttpClient::urlEncode(redirectUrl) + "&response_type=code" +
                           "&scope=" + HttpClient::urlEncode(scopes) +
                           "&code_challenge=" + toBase64Url(sha256(codeVerifier)) + "&code_challenge_method=S256" +
@@ -260,7 +280,7 @@ std::string GoogleAuthenticator::signInWithBrowser() {
   }
 
   const auto response = httpClient.postForm(tokenUrl, {
-    {"client_id", googleSettings.applicationClientIdentifier},
+    {"client_id", clientIdentifier()},
     {"client_secret", secret},
     {"code", parameters.at("code")},
     {"code_verifier", codeVerifier},

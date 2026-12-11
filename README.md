@@ -107,13 +107,32 @@ security delete-generic-password -s email-cleaner-microsoft-sign-in -a you@outlo
 
 ### Gmail
 
-Gmail accounts use the `imap` provider with server `imap.gmail.com` and an app password, which
-Google only offers when 2-Step Verification is on: create one at
-https://myaccount.google.com/apppasswords and paste it into the account's Password field.
+Gmail accounts have two sign-in methods:
 
-The engine also has a `gmail` provider that signs in with Google in the browser instead. It needs
-an OAuth client registered with Google, so it is meant for a client built into a future release
-and is not offered in the settings app.
+- **Sign in with Google** (the default when the build has a Google client): the user clicks
+  **Sign in and test**, picks their account on Google's page in the browser and allows access.
+  Nothing has to be set up in Google by the user. The refresh token is kept in the Keychain.
+- **App password**: for builds without a Google client, or if the user prefers it. Google only offers
+  app passwords with 2-Step Verification turned on: https://myaccount.google.com/apppasswords
+
+### Building in the Google client (developer, once)
+
+"Sign in with Google" uses one OAuth client that the developer registers and builds into the
+program. The client ID and secret are read at build time from `local.cmake` (ignored by git; see
+`local.cmake.example`) or from the environment variables `EMAIL_CLEANER_GOOGLE_CLIENT_ID` and
+`EMAIL_CLEANER_GOOGLE_CLIENT_SECRET`. They are never committed. To register the client:
+
+1. In https://console.cloud.google.com, select the project, open **APIs & Services**, **Library**,
+   and enable **Gmail API**.
+2. In **Google Auth Platform**: **Branding** (app name, support email, developer contact),
+   **Audience** (user type **External**), **Data Access** (add the scope `https://mail.google.com/`).
+3. **Clients**, **Create client**, type **Desktop app**. Put the client ID and secret in `local.cmake`
+   and rebuild the engine and the app.
+
+`https://mail.google.com/` is a restricted scope. While the app is in **Testing**, only the test
+users listed on the **Audience** page (up to 100) can sign in, and their sign-in lasts 7 days. A
+public release needs Google's OAuth verification, including a yearly third-party security assessment
+(CASA) for restricted scopes.
 
 ### Gemini
 

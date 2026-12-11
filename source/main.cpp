@@ -7,6 +7,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "email_cleaner/google_authenticator.hpp"
 #include "email_cleaner/http_client.hpp"
 #include "email_cleaner/keychain.hpp"
 #include "email_cleaner/mailbox_cleaner.hpp"
@@ -126,6 +127,7 @@ int printSecretStatus(const Settings& settings) {
   status["gemini"] = !email_cleaner::readPasswordFromKeychainIfPresent(email_cleaner::geminiKeychainService,
                                                                       email_cleaner::geminiKeychainAccount)
                         .empty();
+  status["googleSignInAvailable"] = email_cleaner::isGoogleSignInAvailable(settings.google);
   status["googleClientSecret"] = !email_cleaner::readPasswordFromKeychainIfPresent(
                                     email_cleaner::googleClientSecretKeychainService,
                                     email_cleaner::googleClientSecretKeychainAccount)
