@@ -10,7 +10,6 @@ import {
   readSettingsText,
   saveAccountSecret,
   saveGeminiKey,
-  saveGoogleClientSecret,
   settingsLocation,
   writeSettingsText,
   type SecretStatus,
@@ -40,7 +39,6 @@ export default function App() {
   const [settings, setSettings] = useState<Settings>(createDefaultSettings());
   const [pendingPasswords, setPendingPasswords] = useState<Record<string, string>>({});
   const [pendingGeminiKey, setPendingGeminiKey] = useState("");
-  const [pendingGoogleClientSecret, setPendingGoogleClientSecret] = useState("");
   const [secretStatus, setSecretStatus] = useState<SecretStatus>({ gemini: false, accounts: {} });
   const [location, setLocation] = useState("");
   const [saving, setSaving] = useState(false);
@@ -80,15 +78,13 @@ export default function App() {
   );
   const hasUnsavedChanges =
     settingsChanged || Object.values(pendingPasswords).some((password) => password !== "") ||
-    pendingGeminiKey !== "" ||
-    pendingGoogleClientSecret !== "";
+    pendingGeminiKey !== "";
   const problems = findSettingsProblems(settings);
 
   const discard = () => {
     if (savedSettings) setSettings(savedSettings);
     setPendingPasswords({});
     setPendingGeminiKey("");
-    setPendingGoogleClientSecret("");
     setSaveError(null);
   };
 
@@ -121,13 +117,11 @@ export default function App() {
         await saveAccountSecret(accountName, password);
       }
       if (pendingGeminiKey) await saveGeminiKey(pendingGeminiKey);
-      if (pendingGoogleClientSecret) await saveGoogleClientSecret(pendingGoogleClientSecret);
 
       setSavedSettings(toSave);
       setSettings(toSave);
       setPendingPasswords({});
       setPendingGeminiKey("");
-      setPendingGoogleClientSecret("");
       setMigratedAccounts([]);
       await refreshSecretStatus();
       setSavedMessage(true);
@@ -175,8 +169,6 @@ export default function App() {
             secretStatus={secretStatus}
             pendingPasswords={pendingPasswords}
             onPasswordChange={(accountName, password) => setPendingPasswords({ ...pendingPasswords, [accountName]: password })}
-            pendingGoogleClientSecret={pendingGoogleClientSecret}
-            onGoogleClientSecretChange={setPendingGoogleClientSecret}
             hasUnsavedChanges={hasUnsavedChanges}
           />
         )}
@@ -201,13 +193,8 @@ export default function App() {
                 <span className="text-success">
                   <Icon name="check" /> Saved
                 </span>
-              ) : migratedAccounts.length > 0 && problems.length > 0 ? (
-                <span className="text-warning">
-                  Your Gmail account now signs in with Google. Add the Google client ID and secret under Google sign-in,
-                  then save.
-                </span>
-              ) : migratedAccounts.length > 0 ? (
-                <span>Your Gmail account now signs in with Google. Save to start using it.</span>
+              ) : migratedAccounts.length > 0 && problems.length === 0 ? (
+                <span>Your Gmail account now signs in with its full address. Save to start using it.</span>
               ) : problems.length > 0 ? (
                 <span className="text-warning">{problems[0]}</span>
               ) : (

@@ -66,11 +66,15 @@ export const accountTypes: Record<AccountType, AccountTypeDescription> = {
   },
   gmail: {
     label: "Gmail",
-    description: "Gmail and Google Workspace. Sign in with Google.",
-    provider: "gmail",
-    signInName: "Google",
+    description: "Gmail and Google Workspace, with an app password.",
+    provider: "imap",
     defaultHost: "imap.gmail.com",
-    usesPassword: false,
+    usesPassword: true,
+    passwordHelp: {
+      text: "Gmail needs an app password, not your normal password. App passwords need 2-Step Verification turned on in your Google account.",
+      url: "https://myaccount.google.com/apppasswords",
+      linkText: "Create an app password",
+    },
   },
   icloud: {
     label: "iCloud",
@@ -154,11 +158,11 @@ export function normalizeSettings(raw: Partial<Settings>, migrate = true): Setti
     if (!account.accountType || account.accountType === "imap") {
       account.accountType = guessAccountType(account);
     }
-    // Gmail accounts set up with a password move to Google's browser sign-in.
-    if (migrate && account.accountType === "gmail" && account.provider !== "gmail") {
-      account.provider = "gmail";
-      const { userName: _userName, keychainService: _keychainService, ...rest } = account.providerSettings ?? {};
-      account.providerSettings = { ...rest, host: undefined };
+    // Gmail signs in with the full address and an app password over IMAP.
+    if (migrate && account.accountType === "gmail") {
+      const { userName: _userName, ...rest } = account.providerSettings ?? {};
+      account.provider = "imap";
+      account.providerSettings = { ...rest, host: accountTypes.gmail.defaultHost };
     }
   }
   return settings;
@@ -236,9 +240,7 @@ export function findSettingsProblems(settings: Settings): string[] {
   ) {
     problems.push("Outlook accounts need the Microsoft application ID (Accounts, Microsoft sign-in).");
   }
-  if (settings.accounts.some((account) => account.provider === "gmail") && !settings.google.applicationClientIdentifier.trim()) {
-    problems.push("Gmail accounts need the Google client ID (Accounts, Google sign-in).");
-  }
+
   if (!/^[\x20-\x7e]+$/.test(settings.duplicatesFolderName)) {
     problems.push("The duplicates folder name must use plain letters, numbers and punctuation.");
   }
@@ -265,11 +267,13 @@ export function serializeSettings(settings: Settings): string {
   return JSON.stringify(copy, null, 2) + "\n";
 }
 
-// Names of accounts that normalizeSettings would move to a new sign-in method.
+// Names of accounts whose sign-in settings normalizeSettings would change.
 export function findMigratedAccounts(raw: Partial<Settings>): string[] {
   const before = normalizeSettings(raw, false);
   const after = normalizeSettings(raw, true);
+  const signInSettings = (account: AccountSettings | undefined) =>
+    JSON.stringify([account?.provider, account?.providerSettings?.host ?? null, account?.providerSettings?.userName ?? null]);
   return after.accounts
-    .filter((account, index) => account.provider !== before.accounts[index]?.provider)
+    .filter((account, index) => signInSettings(account) !== signInSettings(before.accounts[index]))
     .map((account) => account.name);
 }

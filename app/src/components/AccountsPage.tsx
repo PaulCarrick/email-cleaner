@@ -30,8 +30,6 @@ interface Props {
   secretStatus: SecretStatus;
   pendingPasswords: Record<string, string>;
   onPasswordChange: (accountName: string, password: string) => void;
-  pendingGoogleClientSecret: string;
-  onGoogleClientSecretChange: (secret: string) => void;
   hasUnsavedChanges: boolean;
 }
 
@@ -73,7 +71,6 @@ export function AccountsPage(props: Props) {
   };
 
   const usesMicrosoft = settings.accounts.some((account) => account.provider === "outlook");
-  const usesGoogle = settings.accounts.some((account) => account.provider === "gmail");
 
   return (
     <div className="page">
@@ -132,35 +129,6 @@ export function AccountsPage(props: Props) {
           )}
         </section>
       </div>
-
-      {usesGoogle && (
-        <section className="card">
-          <h2 className="card-title">
-            Google sign-in {props.secretStatus.googleClientSecret && <StatusPill tone="success">Secret saved in Keychain</StatusPill>}
-          </h2>
-          <p className="card-description">
-            Gmail accounts sign in through a Google Cloud OAuth client you create once. The README explains how. No app
-            password or 2-Step Verification is needed.
-          </p>
-          <TextField
-            label="Client ID"
-            value={settings.google.applicationClientIdentifier}
-            placeholder="123456789012-abc.apps.googleusercontent.com"
-            monospace
-            onChange={(value) => props.onChange({ ...settings, google: { applicationClientIdentifier: value.trim() } })}
-          />
-          <TextField
-            label="Client secret"
-            type="password"
-            value={props.pendingGoogleClientSecret}
-            placeholder={props.secretStatus.googleClientSecret ? "•••••••• saved in your Keychain" : "GOCSPX-…"}
-            autoComplete="new-password"
-            monospace
-            hint="Stored in your Mac's Keychain, never in the settings file."
-            onChange={(value) => props.onGoogleClientSecretChange(value.trim())}
-          />
-        </section>
-      )}
 
       {usesMicrosoft && (
         <section className="card">
