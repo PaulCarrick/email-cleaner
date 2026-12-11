@@ -49,6 +49,7 @@ add_library(email_cleaner_core
   source/provider_factory.cpp
   source/keychain.cpp
   source/gemini_content_judge.cpp
+  source/body_similarity.cpp
   source/duplicate_finder.cpp
   source/verification_code_detector.cpp
   source/move_journal.cpp
@@ -77,6 +78,7 @@ if(EMAIL_CLEANER_BUILD_TESTS)
   enable_testing()
   add_executable(email_cleaner_tests
     tests/duplicate_finder_tests.cpp
+    tests/body_similarity_tests.cpp
     tests/verification_code_detector_tests.cpp
     tests/settings_tests.cpp
     tests/time_utilities_tests.cpp

@@ -91,15 +91,34 @@ TEST(DuplicateFinderTests, EmptyBodiesAreNeverMatched) {
   EXPECT_TRUE(actions.empty());
 }
 
-TEST(DuplicateFinderTests, JudgeComparesSameSubjectVariantsAndCanMergeThem) {
+namespace {
+
+const std::string newsletter =
+  "Hello friend, here is this week's roundup of the best deals in our store. Garden tools are "
+  "twenty percent off, and every order over fifty dollars ships free until Sunday night. Read more ";
+
+}  // namespace
+
+TEST(DuplicateFinderTests, SameBodyWithDifferentSubjectIsDuplicate) {
+  const DuplicateFinder finder("master", nullptr);
+  const auto actions = finder.findDuplicates({
+    makeMessage("first", "master", "2026-01-01T10:00:00Z", "Weekly deals", "Same body"),
+    makeMessage("second", "other", "2026-02-01T10:00:00Z", "Fwd: something else", "Same body", "x@example.com"),
+  });
+  ASSERT_EQ(actions.size(), 1u);
+  EXPECT_EQ(actions.front().message.identifier, "second");
+}
+
+TEST(DuplicateFinderTests, JudgeComparesLookAlikeBodiesAndCanMergeThem) {
   FakeContentJudge judge;
   judge.groupsToReturn = {{0, 1}};
   const DuplicateFinder finder("master", &judge);
   const auto actions = finder.findDuplicates({
-    makeMessage("first", "master", "2026-01-01T10:00:00Z", "Sale", "Body link=1"),
-    makeMessage("second", "other", "2026-01-01T10:00:00Z", "Sale", "Body link=2"),
-    makeMessage("third", "other", "2026-01-01T10:00:00Z", "Sale", "Body link=2"),
-    makeMessage("unrelated", "other", "2026-01-01T10:00:00Z", "Other subject", "Body"),
+    makeMessage("first", "master", "2026-01-01T10:00:00Z", "Deals", newsletter + "https://shop.example/a?id=1"),
+    makeMessage("second", "other", "2026-01-02T10:00:00Z", "Other subject", newsletter + "https://shop.example/a?id=2"),
+    makeMessage("third", "other", "2026-01-03T10:00:00Z", "Deals", newsletter + "https://shop.example/a?id=2"),
+    makeMessage("unrelated", "other", "2026-01-01T10:00:00Z", "Deals", "A completely different letter about the school "
+                "bake sale next Friday, with a list of who brings cookies and who brings the lemonade stand."),
   });
   ASSERT_EQ(judge.groupRequests.size(), 1u);
   EXPECT_EQ(judge.groupRequests.front().size(), 2u);
@@ -108,12 +127,14 @@ TEST(DuplicateFinderTests, JudgeComparesSameSubjectVariantsAndCanMergeThem) {
   EXPECT_TRUE(containsMessage(actions, "third"));
 }
 
-TEST(DuplicateFinderTests, JudgeIsNotAskedWhenSubjectsDiffer) {
+TEST(DuplicateFinderTests, JudgeIsNotAskedAboutUnrelatedBodies) {
   FakeContentJudge judge;
   const DuplicateFinder finder("master", &judge);
   finder.findDuplicates({
-    makeMessage("first", "master", "2026-01-01T10:00:00Z", "One", "Body"),
-    makeMessage("second", "other", "2026-01-01T10:00:00Z", "Two", "Body"),
+    makeMessage("first", "master", "2026-01-01T10:00:00Z", "Same subject", newsletter),
+    makeMessage("second", "other", "2026-01-01T10:00:00Z", "Same subject",
+                "Minutes of the board meeting: the budget was approved, the roof repair is scheduled for May, "
+                "and the next meeting moves to the library on the second Tuesday."),
   });
   EXPECT_TRUE(judge.groupRequests.empty());
 }
