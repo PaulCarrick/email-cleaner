@@ -177,6 +177,15 @@ export async function testRule(ruleName: string, streamIdentifier: string): Prom
   return parseJsonOutput<RuleTestResult>(result, { weeks: 4, scanned: 0, matched: 0, examples: [] });
 }
 
+// The folders of the master account (or another), for choosing where duplicates go.
+export async function fetchFolders(accountName?: string): Promise<{ path: string; specialUse: string }[]> {
+  const result = await runEngine(accountName ? ["list-folders", "--account", accountName] : ["list-folders"]);
+  if (result.exit_code !== 0) {
+    throw new Error(result.standard_error.replace(/^Error: /, "").trim() || "Could not list the folders");
+  }
+  return parseJsonOutput(result, []);
+}
+
 export interface MovedEmail {
   recordIdentifier: string;
   runIdentifier: string;
@@ -546,6 +555,9 @@ async function previewEngine(engineArguments: string[], streamIdentifier?: strin
         { account: "paul.j.carrick@gmail.com", folder: "INBOX", sender: "news@shop.example", subject: "Your weekly deals", received: "2026-12-08T09:00:00Z" },
         { account: "paul.j.carrick@gmail.com", folder: "Offers", sender: "news@shop.example", subject: "Last chance: 30% off", received: "2026-12-01T09:00:00Z" },
       ] }) + "\n");
+    case "list-folders":
+      await delay(500);
+      return ok(JSON.stringify([{ path: "INBOX", specialUse: "" }, { path: "Archive", specialUse: "\\Archive" }, { path: "Cleanup", specialUse: "" }, { path: "Cleanup/Duplicates", specialUse: "" }, { path: "Receipts", specialUse: "" }]) + "\n");
     case "list-moves": {
       const moved: MovedEmail[] = Array.from({ length: 57 }, (_, index) => ({
         recordIdentifier: `2026-12-11T18:00:00Z-${index + 1}`,

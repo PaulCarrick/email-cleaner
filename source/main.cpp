@@ -34,6 +34,7 @@ void printUsage() {
                "  email-cleaner restore [--run RUN_IDENTIFIER] [--settings PATH]\n"
                "  email-cleaner list-runs [--settings PATH]\n"
                "  email-cleaner list-moves [--settings PATH]\n"
+               "  email-cleaner list-folders [--account NAME] [--settings PATH]   (default: the master account)\n"
                "  email-cleaner test-rule --rule NAME [--weeks N] [--settings PATH]\n"
                "  email-cleaner restore --selected [--settings PATH]   (record identifiers on standard input)\n"
                "  email-cleaner check-settings [--settings PATH]\n"
@@ -70,7 +71,7 @@ struct CommandLine {
   int weeks = 4;
 };
 
-const std::vector<std::string> knownCommands = {"clean", "preview", "serve", "list-moves", "test-rule",          "restore",         "list-runs",  "check-settings",
+const std::vector<std::string> knownCommands = {"clean", "preview", "serve", "list-moves", "test-rule", "list-folders",          "restore",         "list-runs",  "check-settings",
                                                 "test-connection", "set-secret",     "secret-status"};
 
 bool parseCommandLine(int argumentCount, char* argumentValues[], CommandLine& commandLine) {
@@ -169,6 +170,20 @@ int printSecretStatus(const Settings& settings) {
   return 0;
 }
 
+// The folders of one account (the master by default), as JSON, for choosing the duplicates folder.
+int printFolders(const Settings& settings, const std::string& accountName) {
+  email_cleaner::HttpClient httpClient;
+  const auto& account = settings.findAccount(accountName.empty() ? settings.masterAccount : accountName);
+  auto provider = email_cleaner::createMailProvider(httpClient, settings, account);
+  provider->connect();
+  nlohmann::json folders = nlohmann::json::array();
+  for (const auto& folder : provider->listFolders()) {
+    folders.push_back({{"path", folder.displayPath}, {"specialUse", folder.specialUse}});
+  }
+  std::cout << folders.dump() << "\n";
+  return 0;
+}
+
 // Moved messages that have not been moved back, newest first, for the app's Move back page.
 int printMoves(const Settings& settings) {
   nlohmann::json moves = nlohmann::json::array();
@@ -238,7 +253,8 @@ int testRule(const Settings& settings, const std::string& ruleName, int weeks) {
           continue;
         }
         ++scanned;
-        if (!engine.apply({message}).empty()) {
+        if (!email_cleaner::isProtectedSender(message.senderAddress, settings.protectedSenders) &&
+            !engine.apply({message}).empty()) {
           ++matched;
           if (examples.size() < 20) {
             examples.push_back({{"account", account.emailAddress},
@@ -309,6 +325,9 @@ int main(int argumentCount, char* argumentValues[]) {
     }
     if (commandLine.command == "list-runs") {
       return printRuns(settings);
+    }
+    if (commandLine.command == "list-folders") {
+      return printFolders(settings, commandLine.accountName);
     }
     if (commandLine.command == "list-moves") {
       return printMoves(settings);

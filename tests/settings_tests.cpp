@@ -149,3 +149,13 @@ TEST(SettingsTests, ParsesAndChecksRules) {
   })"),
                std::runtime_error);
 }
+
+TEST(SettingsTests, ProtectedSendersMatchAddressesAndDomains) {
+  const std::vector<std::string> protectedSenders = {"Boss@Work.example", "@bank.example", "family.example"};
+  EXPECT_TRUE(email_cleaner::isProtectedSender("boss@work.example", protectedSenders));
+  EXPECT_FALSE(email_cleaner::isProtectedSender("intern@work.example", protectedSenders));
+  EXPECT_TRUE(email_cleaner::isProtectedSender("alerts@bank.example", protectedSenders));
+  EXPECT_TRUE(email_cleaner::isProtectedSender("news@mail.bank.example", protectedSenders));
+  EXPECT_TRUE(email_cleaner::isProtectedSender("mom@family.example", protectedSenders));
+  EXPECT_FALSE(email_cleaner::isProtectedSender("someone@notfamily.example", protectedSenders));
+}

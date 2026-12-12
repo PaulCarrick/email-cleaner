@@ -1,4 +1,6 @@
+import { useState } from "react";
 import type { Settings } from "../settings";
+import { fetchFolders } from "../engine";
 import { defaultExcludedFolders, defaultVerificationPhrases } from "../settings";
 import { RulesEditor } from "./RulesEditor";
 import { ChipEditor, Disclosure, Tabs, TextField } from "./ui";
@@ -51,13 +53,7 @@ export function RulesPage(props: { settings: Settings; onChange: (settings: Sett
             same: word by word, or Gemini's score when smart matching is on. Use 100% for exact matches only.
           </div>
         </div>
-        <TextField
-          label="Duplicates folder"
-          value={settings.duplicatesFolderName}
-          placeholder="Duplicates"
-          hint="Created in the master account when needed."
-          onChange={(value) => onChange({ ...settings, duplicatesFolderName: value })}
-        />
+<DuplicatesFolderField settings={settings} onChange={onChange} hasUnsavedChanges={props.hasUnsavedChanges} />
       </section>
 
       <section className="card">
@@ -133,6 +129,20 @@ export function RulesPage(props: { settings: Settings; onChange: (settings: Sett
       </section>
 
       <section className="card">
+        <h2 className="card-title">Senders to never clean</h2>
+        <p className="card-description">
+          Email from these senders is never moved: not as a duplicate, not as a verification code and not by a rule.
+        </p>
+        <ChipEditor
+          label="Protected senders"
+          values={settings.protectedSenders}
+          placeholder="Add an address or a domain and press Enter"
+          hint="An address (boss@work.com) protects that sender; a domain (work.com) protects everyone at it, including its subdomains."
+          onChange={(values) => onChange({ ...settings, protectedSenders: values })}
+        />
+      </section>
+
+      <section className="card">
         <h2 className="card-title">Folders to skip</h2>
         <p className="card-description">
           Every folder is cleaned, including Sent and Drafts, except these. Deleted items and the Duplicates folder are
@@ -154,6 +164,64 @@ export function RulesPage(props: { settings: Settings; onChange: (settings: Sett
         />
       </section>
       <RulesEditor settings={settings} onChange={onChange} hasUnsavedChanges={props.hasUnsavedChanges} />
+    </div>
+  );
+}
+
+function DuplicatesFolderField(props: { settings: Settings; onChange: (settings: Settings) => void; hasUnsavedChanges: boolean }) {
+  const { settings, onChange } = props;
+  const [folders, setFolders] = useState<string[] | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const master = settings.accounts.find((account) => account.name === settings.masterAccount);
+
+  const loadFolders = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const listed = await fetchFolders();
+      setFolders(listed.filter((folder) => !["\\Trash", "\\Junk", "\\All", "\\Flagged", "\\Important"].includes(folder.specialUse)).map((folder) => folder.path));
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : String(loadError));
+    }
+    setLoading(false);
+  };
+
+  return (
+    <div className="field">
+      <span className="field-label">Duplicates folder</span>
+      <div className="condition-row">
+        <input
+          className="input"
+          value={settings.duplicatesFolderName}
+          placeholder="Duplicates"
+          onChange={(event) => onChange({ ...settings, duplicatesFolderName: event.target.value })}
+        />
+        {folders ? (
+          <select
+            className="input select"
+            value={folders.includes(settings.duplicatesFolderName) ? settings.duplicatesFolderName : ""}
+            onChange={(event) => event.target.value && onChange({ ...settings, duplicatesFolderName: event.target.value })}
+          >
+            <option value="">Choose a folder…</option>
+            {folders.map((folder) => (
+              <option key={folder} value={folder}>
+                {folder}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <button type="button" className="button secondary" disabled={loading || props.hasUnsavedChanges || !master} onClick={loadFolders}>
+            {loading ? <span className="spinner" /> : null} Choose from {master?.emailAddress ?? "the master account"}
+          </button>
+        )}
+      </div>
+      <div className="field-hint">
+        In the master account. Type a name to have it created at the top level, or choose an existing folder, including one inside
+        another (such as Cleanup/Duplicates).
+        {props.hasUnsavedChanges && !folders && " Save your changes to list the folders."}
+      </div>
+      {error && <div className="notice danger">{error}</div>}
     </div>
   );
 }
