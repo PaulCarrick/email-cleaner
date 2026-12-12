@@ -3,3 +3,5 @@ cmake-build-*/
 .DS_Store
 *.token
 config.local.json
+config/settings.json
+local.cmake

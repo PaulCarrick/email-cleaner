@@ -1,0 +1,163 @@
+#include "email_cleaner/settings.hpp"
+
+#include <cstdlib>
+#include <fstream>
+#include <set>
+#include <sstream>
+#include <stdexcept>
+
+namespace email_cleaner {
+
+namespace {
+
+void requireCondition(bool condition, const std::string& message) {
+  if (!condition) {
+    throw std::runtime_error("Invalid settings: " + message);
+  }
+}
+
+bool isPlainAscii(const std::string& text) {
+  for (const unsigned char character : text) {
+    if (character < 0x20 || character > 0x7E) {
+      return false;
+    }
+  }
+  return true;
+}
+
+const std::vector<std::string> defaultExcludedFolders = {"\\Trash", "\\Junk", "Deleted Items", "Junk Email"};
+
+const std::vector<std::string> defaultVerificationPhrases = {
+  "verification code", "verify your",   "one-time passcode",    "one-time password", "one time code",
+  "security code",     "sign-in code",  "login code",           "confirmation code", "authentication code",
+  "your code is",
+};
+
+}  // namespace
+
+std::filesystem::path expandHomeDirectory(const std::string& path) {
+  if (!path.empty() && path.front() == '~') {
+    const char* homeDirectory = std::getenv("HOME");
+    requireCondition(homeDirectory != nullptr, "HOME is not set, so \"~\" cannot be expanded");
+    return std::filesystem::path(homeDirectory) / path.substr(path.size() > 1 && path[1] == '/' ? 2 : 1);
+  }
+  return std::filesystem::path(path);
+}
+
+const AccountSettings& Settings::findAccount(const std::string& accountName) const {
+  for (const auto& account : accounts) {
+    if (account.name == accountName) {
+      return account;
+    }
+  }
+  throw std::runtime_error("No account named \"" + accountName + "\" in the settings");
+}
+
+Settings parseSettings(const std::string& jsonText) {
+  nlohmann::json document;
+  try {
+    document = nlohmann::json::parse(jsonText);
+  } catch (const nlohmann::json::parse_error& error) {
+    throw std::runtime_error(std::string("Invalid settings JSON: ") + error.what());
+  }
+
+  Settings settings;
+  try {
+    settings.masterAccount = document.at("masterAccount").get<std::string>();
+    for (const auto& accountDocument : document.at("accounts")) {
+      AccountSettings account;
+      account.name = accountDocument.at("name").get<std::string>();
+      account.emailAddress = accountDocument.at("emailAddress").get<std::string>();
+      account.provider = accountDocument.value("provider", std::string("outlook"));
+      account.providerSettings = accountDocument.value("providerSettings", nlohmann::json::object());
+      settings.accounts.push_back(std::move(account));
+    }
+    settings.duplicatesFolderName = document.value("duplicatesFolderName", std::string("Duplicates"));
+    settings.excludedFolders = document.value("excludedFolders", defaultExcludedFolders);
+    settings.verificationCodeMaximumAgeDays = document.value("verificationCodeMaximumAgeDays", 7);
+    settings.verificationPhrases = document.value("verificationPhrases", defaultVerificationPhrases);
+
+    const auto geminiDocument = document.value("gemini", nlohmann::json::object());
+    settings.gemini.enabled = geminiDocument.value("enabled", false);
+    settings.gemini.model = geminiDocument.value("model", settings.gemini.model);
+    settings.gemini.apiKeyEnvironmentVariable =
+      geminiDocument.value("apiKeyEnvironmentVariable", settings.gemini.apiKeyEnvironmentVariable);
+    settings.gemini.maximumCharactersPerMessage =
+      geminiDocument.value("maximumCharactersPerMessage", settings.gemini.maximumCharactersPerMessage);
+
+    const auto microsoftDocument = document.value("microsoft", nlohmann::json::object());
+    settings.microsoft.applicationClientIdentifier =
+      microsoftDocument.value("applicationClientIdentifier", std::string());
+    settings.microsoft.tenant = microsoftDocument.value("tenant", settings.microsoft.tenant);
+
+    const auto googleDocument = document.value("google", nlohmann::json::object());
+    settings.google.applicationClientIdentifier = googleDocument.value("applicationClientIdentifier", std::string());
+
+    settings.batchWindow = document.value("batchWindow", settings.batchWindow);
+    settings.resultsPerPage = document.value("resultsPerPage", settings.resultsPerPage);
+    settings.matchThreshold = document.value("matchThreshold", settings.matchThreshold);
+    settings.moveLogPath =
+      expandHomeDirectory(document.value("moveLogPath", std::string("~/.config/email-cleaner/move-log.jsonl")));
+  } catch (const nlohmann::json::exception& error) {
+    throw std::runtime_error(std::string("Invalid settings: ") + error.what());
+  }
+
+  requireCondition(!settings.accounts.empty(), "at least one account is required");
+  requireCondition(!settings.duplicatesFolderName.empty(), "duplicatesFolderName is empty");
+  requireCondition(isPlainAscii(settings.duplicatesFolderName),
+                   "duplicatesFolderName must use plain ASCII characters");
+  requireCondition(settings.batchWindow == "day" || settings.batchWindow == "week" || settings.batchWindow == "month",
+                   "batchWindow must be day, week or month");
+  requireCondition(settings.matchThreshold >= 1 && settings.matchThreshold <= 100, "matchThreshold must be 1 to 100");
+  requireCondition(settings.resultsPerPage >= 1 && settings.resultsPerPage <= 500, "resultsPerPage must be 1 to 500");
+  requireCondition(settings.verificationCodeMaximumAgeDays >= 0, "verificationCodeMaximumAgeDays is negative");
+  requireCondition(settings.gemini.maximumCharactersPerMessage > 0, "gemini.maximumCharactersPerMessage must be positive");
+
+  std::set<std::string> accountNames;
+  bool usesMicrosoftSignIn = false;
+  for (const auto& account : settings.accounts) {
+    requireCondition(!account.name.empty(), "an account has an empty name");
+    requireCondition(account.name.find_first_of("/\\") == std::string::npos,
+                     "account name \"" + account.name + "\" must not contain slashes");
+    requireCondition(!account.emailAddress.empty(), "account \"" + account.name + "\" has no emailAddress");
+    requireCondition(accountNames.insert(account.name).second, "account name \"" + account.name + "\" is repeated");
+    if (account.provider == "outlook") {
+      usesMicrosoftSignIn = true;
+    } else if (account.provider == "gmail") {
+      // Signs in with Google; whether this build can do that is checked when signing in.
+    } else if (account.provider == "imap") {
+      requireCondition(account.providerSettings.is_object() &&
+                         !account.providerSettings.value("host", std::string()).empty(),
+                       "account \"" + account.name + "\" uses provider imap and needs providerSettings.host");
+      requireCondition(!account.providerSettings.contains("password"),
+                       "account \"" + account.name +
+                         "\" has a password in the settings file; store it in the Keychain instead");
+    } else {
+      requireCondition(false, "account \"" + account.name + "\" has unknown provider \"" + account.provider +
+                                "\" (supported: outlook, gmail, imap)");
+    }
+  }
+  requireCondition(accountNames.count(settings.masterAccount) == 1,
+                   "masterAccount \"" + settings.masterAccount + "\" is not one of the accounts");
+  if (usesMicrosoftSignIn) {
+    requireCondition(!settings.microsoft.applicationClientIdentifier.empty(),
+                     "microsoft.applicationClientIdentifier is required for Outlook accounts");
+  }
+
+
+  // The duplicates folder is never scanned, or moved messages would be found again.
+  settings.excludedFolders.push_back(settings.duplicatesFolderName);
+  return settings;
+}
+
+Settings loadSettingsFromFile(const std::filesystem::path& settingsPath) {
+  std::ifstream settingsStream(settingsPath);
+  if (!settingsStream) {
+    throw std::runtime_error("Cannot open settings file: " + settingsPath.string());
+  }
+  std::stringstream buffer;
+  buffer << settingsStream.rdbuf();
+  return parseSettings(buffer.str());
+}
+
+}  // namespace email_cleaner

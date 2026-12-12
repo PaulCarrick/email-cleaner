@@ -1,0 +1,4 @@
+# Copy to local.cmake (ignored by git) to build your own OAuth clients into Email Cleaner.
+# Environment variables with the same names work too.
+set(EMAIL_CLEANER_GOOGLE_CLIENT_ID "123456789012-abcdefg.apps.googleusercontent.com")
+set(EMAIL_CLEANER_GOOGLE_CLIENT_SECRET "GOCSPX-...")
