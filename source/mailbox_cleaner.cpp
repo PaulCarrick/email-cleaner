@@ -112,11 +112,18 @@ MailboxCleaner::ScanResult MailboxCleaner::scan(const HttpClient& httpClient,
   const VerificationCodeDetector verificationDetector(
     settings.verificationPhrases, std::chrono::days(settings.verificationCodeMaximumAgeDays), contentJudge.get());
   const auto currentTime = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+  // Flagged email can be protected from duplicate and verification-code cleaning; rules see all.
+  std::vector<EmailMessage> cleanable;
+  for (const auto& message : result.messages) {
+    if (!(settings.protectFlaggedEmails && message.isFlagged)) {
+      cleanable.push_back(message);
+    }
+  }
   const IgnoreList ignoreList(ignoreListPath(settings));
   result.actions = giveRulesPriority(
     ignoreList.removeIgnored(RuleEngine(settings.rules, currentTime).apply(result.messages), result.messages),
-    ignoreList.removeIgnored(mergeActions(duplicateFinder.findDuplicates(result.messages),
-                                          verificationDetector.findOldVerificationCodes(result.messages, currentTime)),
+    ignoreList.removeIgnored(mergeActions(duplicateFinder.findDuplicates(cleanable),
+                                          verificationDetector.findOldVerificationCodes(cleanable, currentTime)),
                              result.messages));
   return result;
 }

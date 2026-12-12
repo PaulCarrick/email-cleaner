@@ -204,3 +204,16 @@ TEST(BatchJobTests, DuplicatesGoToAnExistingNestedFolder) {
   EXPECT_EQ(fixture.master->countIn("Cleanup.Duplicates"), 3u);
   EXPECT_EQ(fixture.master->countIn("Duplicates"), 0u);
 }
+
+TEST(BatchJobTests, FlaggedEmailIsNotMovedAsADuplicateUnlessAllowed) {
+  for (const bool protectFlagged : {true, false}) {
+    BatchFixture fixture(protectFlagged ? "flagged-on" : "flagged-off");
+    fixture.settings.protectFlaggedEmails = protectFlagged;
+    // Flag this week's copy in "other", which would otherwise move.
+    fixture.other->scannable[0].isFlagged = true;
+    auto job = fixture.makeJob(email_cleaner::BatchMode::Preview);
+    job.limitToPeriod("week");
+    job.run();
+    EXPECT_EQ(job.status()["duplicateGroups"], protectFlagged ? 0 : 1);
+  }
+}

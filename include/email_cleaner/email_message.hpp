@@ -29,6 +29,8 @@ struct EmailMessage {
   std::string bodyText;
   std::chrono::sys_seconds receivedTime{};
   bool isRead = false;
+  // Flagged for follow-up (Outlook), starred (Gmail) or flagged (Apple Mail): the IMAP \Flagged flag.
+  bool isFlagged = false;
   bool hasAttachments = false;
   // Set when the server shows one message in several folders (Gmail labels): every copy with
   // the same key in an account is the same stored message, not a duplicate.

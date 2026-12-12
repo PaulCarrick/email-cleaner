@@ -3,7 +3,7 @@ import type { Settings } from "../settings";
 import { fetchFolders } from "../engine";
 import { defaultExcludedFolders, defaultVerificationPhrases } from "../settings";
 import { RulesEditor } from "./RulesEditor";
-import { ChipEditor, Disclosure, Tabs, TextField } from "./ui";
+import { ChipEditor, Disclosure, Tabs, TextField, Toggle } from "./ui";
 
 export function RulesPage(props: { settings: Settings; onChange: (settings: Settings) => void; hasUnsavedChanges: boolean }) {
   const { settings, onChange } = props;
@@ -129,10 +129,16 @@ export function RulesPage(props: { settings: Settings; onChange: (settings: Sett
       </section>
 
       <section className="card">
-        <h2 className="card-title">Senders to never clean</h2>
+        <h2 className="card-title">Emails to never clean</h2>
         <p className="card-description">
-          Email from these senders is never moved: not as a duplicate, not as a verification code and not by a rule.
+          Email from protected senders is never moved: not as a duplicate, not as a verification code and not by a rule.
         </p>
+        <Toggle
+          label="Never clean flagged emails"
+          description="Flagged (Outlook) or starred (Gmail) emails are never moved as duplicates or old verification codes. Rules still apply to them, so a rule can use the Flagged condition."
+          checked={settings.protectFlaggedEmails}
+          onChange={(protectFlaggedEmails) => onChange({ ...settings, protectFlaggedEmails })}
+        />
         <ChipEditor
           label="Protected senders"
           values={settings.protectedSenders}

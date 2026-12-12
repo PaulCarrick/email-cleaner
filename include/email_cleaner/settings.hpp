@@ -46,7 +46,8 @@ inline constexpr const char* googleClientSecretKeychainAccount = "client-secret"
 // One condition of a rule. Text fields ("sender" matches the address or name, "recipient",
 // "subject", "body") match when they contain any of the comma-separated values, ignoring case.
 // "olderThanDays" matches emails received more than that many days ago. "hasAttachments" matches
-// emails with ("true") or without ("false") attachments.
+// emails with ("true") or without ("false") attachments, and "flagged" flagged or starred emails
+// ("true") or the others ("false").
 struct RuleCondition {
   std::string field;
   std::string value;
@@ -76,6 +77,9 @@ struct Settings {
   // Senders whose email is never cleaned: an address (news@shop.com) or a domain (shop.com or
   // @shop.com, which also covers its subdomains).
   std::vector<std::string> protectedSenders;
+  // Flagged (starred) email is never moved as a duplicate or old verification code. Rules still
+  // apply to it, so a rule can use the Flagged condition.
+  bool protectFlaggedEmails = true;
   int verificationCodeMaximumAgeDays = 7;
   std::vector<std::string> verificationPhrases;
   GeminiSettings gemini;

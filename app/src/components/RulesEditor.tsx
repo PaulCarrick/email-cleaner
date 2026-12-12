@@ -141,8 +141,9 @@ function RuleDetails(props: {
       conditions: rule.conditions.map((condition, index) => {
         if (index !== position) return condition;
         const updated = { ...condition, ...change };
-        if (change.field === "hasAttachments") updated.value = "true";
-        else if (change.field && condition.field === "hasAttachments") updated.value = "";
+        const yesOrNo = (field?: RuleConditionField) => field === "hasAttachments" || field === "flagged";
+        if (yesOrNo(change.field)) updated.value = "true";
+        else if (change.field && yesOrNo(condition.field)) updated.value = "";
         return updated;
       }),
     });
@@ -184,7 +185,7 @@ function RuleDetails(props: {
                   </option>
                 ))}
               </select>
-              {condition.field === "hasAttachments" ? (
+              {condition.field === "hasAttachments" || condition.field === "flagged" ? (
                 <select className="input select" value={condition.value} onChange={(event) => setCondition(position, { value: event.target.value })}>
                   <option value="true">Yes</option>
                   <option value="false">No</option>
