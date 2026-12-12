@@ -25,6 +25,9 @@ anything, and every move is logged so it can be undone.
      count, ignoring case, punctuation and links. With Gemini on, Gemini returns the percentage
      (it sees only the bodies, no headers).
    - A score at or above `matchThreshold` (default 90) is a duplicate. 100 means identical only.
+   - With Gemini on, `gemini.smartMatchLevel` (empty by default) saves requests: look-alike pairs
+     are compared word by word first, scores at or above the threshold match right away, scores
+     below the level do not match, and only scores in between are sent to Gemini.
 4. In each group of duplicates the copy in the master account is kept. When no copy is in the
    master account, the oldest copy is kept.
 5. Finds verification-code emails older than `verificationCodeMaximumAgeDays`. An email must

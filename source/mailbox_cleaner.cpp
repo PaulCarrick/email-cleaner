@@ -108,7 +108,8 @@ MailboxCleaner::ScanResult MailboxCleaner::scan(const HttpClient& httpClient,
     output << "Scanned " << accountMessageCount << " messages in \"" << account.name << "\"\n";
   }
 
-  const DuplicateFinder duplicateFinder(settings.masterAccount, contentJudge.get(), settings.matchThreshold);
+  const DuplicateFinder duplicateFinder(settings.masterAccount, contentJudge.get(), settings.matchThreshold,
+                                          settings.gemini.smartMatchLevel);
   const VerificationCodeDetector verificationDetector(
     settings.verificationPhrases, std::chrono::days(settings.verificationCodeMaximumAgeDays), contentJudge.get());
   const auto currentTime = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());

@@ -31,6 +31,34 @@ export function SmartMatchingPage(props: {
         />
       </section>
 
+      {gemini.enabled && (
+        <section className="card">
+          <h2 className="card-title">Smart match level</h2>
+          <p className="card-description">
+            Saves Gemini requests. Emails that look alike are compared word by word first. At or above the match threshold (
+            {settings.matchThreshold}%) they are duplicates right away; between this level and the threshold, Gemini decides;
+            below this level, they are not duplicates. Leave it empty to send every look-alike pair to Gemini.
+          </p>
+          <div className="field">
+            <span className="field-label">Ask Gemini when the word-by-word match is at least</span>
+            <div className="range-value">
+              <input
+                className="input number"
+                type="number"
+                min={1}
+                max={settings.matchThreshold - 1}
+                placeholder="—"
+                value={gemini.smartMatchLevel ?? ""}
+                onChange={(event) =>
+                  setGemini({ smartMatchLevel: event.target.value === "" ? null : Math.max(1, Math.min(99, Number(event.target.value))) })
+                }
+              />
+              <span>% (and below {settings.matchThreshold}%)</span>
+            </div>
+          </div>
+        </section>
+      )}
+
       <section className={gemini.enabled ? "card" : "card dimmed"}>
         <h2 className="card-title">
           API key {props.hasSavedKey && <StatusPill tone="success">Saved</StatusPill>}

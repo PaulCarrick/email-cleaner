@@ -403,7 +403,8 @@ void BatchJob::run() {
     connect();
     setState(pauseRequested ? "pausing" : "running");
 
-    const DuplicateFinder duplicateFinder(settings.masterAccount, contentJudge.get(), settings.matchThreshold);
+    const DuplicateFinder duplicateFinder(settings.masterAccount, contentJudge.get(), settings.matchThreshold,
+                                          settings.gemini.smartMatchLevel);
     const VerificationCodeDetector verificationDetector(
       settings.verificationPhrases, std::chrono::days(settings.verificationCodeMaximumAgeDays), contentJudge.get());
 

@@ -32,6 +32,10 @@ struct GeminiSettings {
   std::string model = "gemini-flash-latest";
   std::string apiKeyEnvironmentVariable = "GEMINI_API_KEY";
   int maximumCharactersPerMessage = 4000;
+  // When set (1 to 99), look-alike pairs are compared word by word first: at or above the match
+  // threshold they match without Gemini, below this level they do not match, and only scores in
+  // between are sent to Gemini. 0 (empty) sends every look-alike pair to Gemini.
+  int smartMatchLevel = 0;
 };
 
 struct GoogleSettings {

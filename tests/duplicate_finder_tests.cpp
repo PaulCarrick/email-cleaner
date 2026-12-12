@@ -185,3 +185,45 @@ TEST(DuplicateFinderTests, ReportsEachCopysMatchWithTheKeptCopy) {
     EXPECT_EQ(action.matchPercent, action.message.identifier == "identical" ? 100 : 93);
   }
 }
+
+TEST(DuplicateFinderTests, SmartMatchLevelSendsOnlyUncertainPairsToTheJudge) {
+  const std::string base =
+    "Hello friend, here is this week's roundup of the best deals in our store. Garden tools are twenty percent off, and "
+    "every order over fifty dollars ships free until Sunday night. ";
+  // About 97% the same word by word: a match without asking the judge.
+  {
+    FakeContentJudge judge;
+    judge.scoreToReturn = 0;
+    const DuplicateFinder finder("master", &judge, 90, 80);
+    const auto actions = finder.findDuplicates({
+      makeMessage("first", "master", "2026-01-01T10:00:00Z", "Deals", base + "Read more today"),
+      makeMessage("second", "other", "2026-01-02T10:00:00Z", "Deals", base + "Read more now"),
+    });
+    EXPECT_TRUE(judge.scoreRequests.empty());
+    EXPECT_EQ(actions.size(), 1u);
+  }
+  // Between the level and the threshold: the judge decides.
+  {
+    FakeContentJudge judge;
+    judge.scoreToReturn = 95;
+    const DuplicateFinder finder("master", &judge, 99, 80);
+    const auto actions = finder.findDuplicates({
+      makeMessage("first", "master", "2026-01-01T10:00:00Z", "Deals", base + "Read more today"),
+      makeMessage("second", "other", "2026-01-02T10:00:00Z", "Deals", base + "Read more now please"),
+    });
+    EXPECT_EQ(judge.scoreRequests.size(), 1u);
+    EXPECT_TRUE(actions.empty());  // 95% from the judge is below the 99% threshold.
+  }
+  // Below the level: no match, and the judge is not asked.
+  {
+    FakeContentJudge judge;
+    judge.scoreToReturn = 100;
+    const DuplicateFinder finder("master", &judge, 99, 98);
+    const auto actions = finder.findDuplicates({
+      makeMessage("first", "master", "2026-01-01T10:00:00Z", "Deals", base + "Read more today"),
+      makeMessage("second", "other", "2026-01-02T10:00:00Z", "Deals", base + "Read more now please"),
+    });
+    EXPECT_TRUE(judge.scoreRequests.empty());
+    EXPECT_TRUE(actions.empty());
+  }
+}
