@@ -48,8 +48,10 @@ add_library(email_cleaner_core
   source/google_authenticator.cpp
   source/provider_factory.cpp
   source/keychain.cpp
+  source/secret_store.cpp
   source/gemini_content_judge.cpp
   source/body_similarity.cpp
+  source/word_similarity.cpp
   source/duplicate_finder.cpp
   source/verification_code_detector.cpp
   source/move_journal.cpp
@@ -83,6 +85,7 @@ if(EMAIL_CLEANER_BUILD_TESTS)
   add_executable(email_cleaner_tests
     tests/duplicate_finder_tests.cpp
     tests/body_similarity_tests.cpp
+    tests/word_similarity_tests.cpp
     tests/cleanup_preview_tests.cpp
     tests/date_windows_tests.cpp
     tests/batch_job_tests.cpp
@@ -96,6 +99,7 @@ if(EMAIL_CLEANER_BUILD_TESTS)
     tests/message_mover_tests.cpp
     tests/gemini_content_judge_tests.cpp
     tests/google_authenticator_tests.cpp
+    tests/secret_store_tests.cpp
   )
   target_link_libraries(email_cleaner_tests PRIVATE email_cleaner_core GTest::gtest_main)
   include(GoogleTest)

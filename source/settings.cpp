@@ -95,6 +95,7 @@ Settings parseSettings(const std::string& jsonText) {
 
     settings.batchWindow = document.value("batchWindow", settings.batchWindow);
     settings.resultsPerPage = document.value("resultsPerPage", settings.resultsPerPage);
+    settings.matchThreshold = document.value("matchThreshold", settings.matchThreshold);
     settings.moveLogPath =
       expandHomeDirectory(document.value("moveLogPath", std::string("~/.config/email-cleaner/move-log.jsonl")));
   } catch (const nlohmann::json::exception& error) {
@@ -107,6 +108,7 @@ Settings parseSettings(const std::string& jsonText) {
                    "duplicatesFolderName must use plain ASCII characters");
   requireCondition(settings.batchWindow == "day" || settings.batchWindow == "week" || settings.batchWindow == "month",
                    "batchWindow must be day, week or month");
+  requireCondition(settings.matchThreshold >= 1 && settings.matchThreshold <= 100, "matchThreshold must be 1 to 100");
   requireCondition(settings.resultsPerPage >= 1 && settings.resultsPerPage <= 500, "resultsPerPage must be 1 to 500");
   requireCondition(settings.verificationCodeMaximumAgeDays >= 0, "verificationCodeMaximumAgeDays is negative");
   requireCondition(settings.gemini.maximumCharactersPerMessage > 0, "gemini.maximumCharactersPerMessage must be positive");

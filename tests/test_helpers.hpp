@@ -33,15 +33,15 @@ inline email_cleaner::EmailMessage makeMessage(const std::string& identifier, co
 // Judge with scripted answers, recording what it was asked.
 class FakeContentJudge : public email_cleaner::ContentJudge {
 public:
-  std::vector<std::vector<std::size_t>> groupsToReturn;
+  int scoreToReturn = 0;
   bool verificationAnswer = true;
-  std::vector<std::vector<email_cleaner::EmailMessage>> groupRequests;
+  std::vector<std::vector<email_cleaner::EmailMessage>> scoreRequests;
   int verificationRequests = 0;
 
-  std::vector<std::vector<std::size_t>> groupSameContent(
-    const std::vector<email_cleaner::EmailMessage>& messages) override {
-    groupRequests.push_back(messages);
-    return groupsToReturn;
+  std::vector<int> scoreSimilarity(const std::vector<email_cleaner::EmailMessage>& messages,
+                                   const std::vector<std::pair<std::size_t, std::size_t>>& pairs) override {
+    scoreRequests.push_back(messages);
+    return std::vector<int>(pairs.size(), scoreToReturn);
   }
 
   bool isVerificationCode(const email_cleaner::EmailMessage&) override {

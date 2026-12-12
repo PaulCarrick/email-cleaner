@@ -10,18 +10,21 @@ anything, and every move is logged so it can be undone.
 1. Connects to every account in the settings file. Accounts are reached through **providers**,
    one per vendor or platform: `outlook` (Outlook.com and Microsoft 365 over IMAP with Microsoft
    sign-in), which is what Outlook for Mac shows, and `imap` (any IMAP server, including Gmail and
-   iCloud, with a password kept in the macOS Keychain).
+   iCloud, with a password saved on your Mac).
    Gmail's All Mail, Starred and Important views are never scanned, and a message with several
    Gmail labels counts once. Other vendors and platforms are added as new providers without changing the rest of the program
    (see `include/email_cleaner/mail_provider.hpp` and `source/provider_factory.cpp`).
 2. Reads every folder, including Sent and Drafts, except the ones in `excludedFolders`
    (Deleted Items and Junk by default). The duplicates folder and each account's deleted-items
    folder are always skipped.
-3. Finds duplicates by **body only**: two emails are duplicates when their readable bodies are the
-   same, ignoring case and whitespace, even if the sender, subject and date differ. When Gemini is
-   enabled, bodies that look alike but differ slightly (tracking links, recipient names, footers)
-   are found on your computer by comparing their three-word phrases, and only those bodies (no
-   headers) are sent to Gemini, which decides whether they are the same.
+3. Finds duplicates by **body only**, ignoring sender, subject and date:
+   - Bodies with the same checksum (SHA-256 of the readable text, ignoring spacing and capitals)
+     are duplicates, with no further checks.
+   - Bodies that look alike (sharing at least half their three-word phrases) are scored. With Gemini
+     off, word by word: the words that line up in the same order divided by the longer body's word
+     count, ignoring case, punctuation and links. With Gemini on, Gemini returns the percentage
+     (it sees only the bodies, no headers).
+   - A score at or above `matchThreshold` (default 90) is a duplicate. 100 means identical only.
 4. In each group of duplicates the copy in the master account is kept. When no copy is in the
    master account, the oldest copy is kept.
 5. Finds verification-code emails older than `verificationCodeMaximumAgeDays`. An email must
@@ -78,12 +81,22 @@ restored if it is still where the tool left it; anything you already deleted is 
 reported. For a message that came from another account, the original is moved back out of that
 account's Deleted Items and the copy in the master is moved to the master's Deleted Items.
 
+## Secrets
+
+Passwords, sign-in tokens and API keys are kept in `~/.config/email-cleaner/secrets.json`, never in
+the settings file. Only your Mac user account can read or write it (permissions 600, in a folder
+with permissions 700), the same approach command-line tools such as `gh` use, so Email Cleaner
+never asks for your Mac password after setup. Anyone who can log in as you, or read your backups,
+could read it. Versions before this one used the macOS Keychain; their secrets are moved into the
+file the first time the app opens (macOS asks to allow access one last time) and then removed
+from the Keychain.
+
 ## Settings app
 
 `app/` holds a Mac app for everything in the settings file: accounts (with the technical details
 on each account's Advanced tab), cleaning rules, smart matching, and a Clean page that runs the
 engine, shows its progress, and lists past runs with an Undo button. It is a React front end in a
-Tauri shell; the C++ engine does all the mail and Keychain work.
+Tauri shell; the C++ engine does all the mail and secrets work.
 
 ```bash
 cd app
@@ -129,12 +142,8 @@ Outlook accounts sign in with Microsoft's device code flow, which works for pers
    **Office 365 Exchange Online**, **Delegated permissions**, and add `IMAP.AccessAsUser.All`.
 
 The first run asks you to sign in to each account by visiting a Microsoft page and entering a
-code. The refresh token is kept in the macOS Keychain (service `email-cleaner-microsoft-sign-in`),
-so later runs reuse the sign-in. To sign in again, delete that Keychain item:
-
-```bash
-security delete-generic-password -s email-cleaner-microsoft-sign-in -a you@outlook.com
-```
+code. The refresh token is saved in the secrets file (see [Secrets](#secrets)), so later runs
+reuse the sign-in.
 
 ### Gmail
 
@@ -142,7 +151,7 @@ Gmail accounts have two sign-in methods:
 
 - **Sign in with Google** (the default when the build has a Google client): the user clicks
   **Sign in and test**, picks their account on Google's page in the browser and allows access.
-  Nothing has to be set up in Google by the user. The refresh token is kept in the Keychain.
+  Nothing has to be set up in Google by the user. The refresh token is saved in the secrets file.
 - **App password**: for builds without a Google client, or if the user prefers it. Google only offers
   app passwords with 2-Step Verification turned on: https://myaccount.google.com/apppasswords
 
@@ -202,7 +211,7 @@ written in the settings file.
 
 **Outlook.com and Microsoft 365** (`"provider": "outlook"`): the server defaults to
 `outlook.office365.com` port 993 and the user name to `emailAddress`. Sign-in uses Microsoft's
-browser sign-in, and the refresh token is kept in the macOS Keychain.
+browser sign-in, and the refresh token is saved in the secrets file.
 
 ```json
 { "name": "primary", "emailAddress": "you@outlook.com", "provider": "outlook" }
@@ -220,24 +229,22 @@ app-specific password:
 }
 ```
 
-The password comes from the macOS Keychain, stored as a generic password with service
-`email-cleaner` and the account's internal `name` as the Keychain account, so editing the email
-address or user name keeps it. The settings app saves it for you. Add it once with:
+The password is saved in the secrets file (see [Secrets](#secrets)) under the account's internal
+`name`, so editing the email address or user name keeps it. The settings app saves it for you. Without the app, save it with:
 
 ```bash
-security add-generic-password -s email-cleaner -a icloud -w
+read -s PASSWORD && printf '%s\n' "$PASSWORD" | ./build/email-cleaner set-secret --account icloud
 ```
 
-`security` prompts for the password, so it does not end up in your shell history.
 To read it from an environment variable instead, set `"passwordEnvironmentVariable": "ICLOUD_PASSWORD"`
-in `providerSettings`. `keychainService` changes the Keychain service name.
+in `providerSettings`. `keychainService` changes the name the password is filed under.
 
 | providerSettings | Meaning |
 | --- | --- |
 | `host` | IMAP server (required for `imap`). |
 | `port` | IMAP over TLS port. Default 993. |
 | `userName` | Login name. Default `emailAddress`. |
-| `keychainService` | Keychain service holding the password (`imap` only). Default `email-cleaner`. |
+| `keychainService` | Name the password is filed under in the secrets file (`imap` only). Default `email-cleaner`. |
 | `passwordEnvironmentVariable` | Read the password from this environment variable instead (`imap` only). |
 | `scopes` | OAuth scopes (`outlook` only). |
 

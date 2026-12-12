@@ -7,6 +7,7 @@
 #include "email_cleaner/google_authenticator.hpp"
 #include "email_cleaner/imap_mail_provider.hpp"
 #include "email_cleaner/keychain.hpp"
+#include "email_cleaner/secret_store.hpp"
 #include "email_cleaner/microsoft_authenticator.hpp"
 #include "email_cleaner/tls_transport.hpp"
 
@@ -41,7 +42,7 @@ ImapServerSettings readServerSettings(const AccountSettings& account, const std:
   return serverSettings;
 }
 
-// Password from an environment variable when one is named, otherwise from the macOS Keychain.
+// Password from an environment variable when one is named, otherwise from the secrets file.
 std::function<std::string()> passwordSourceFor(const AccountSettings& account, const ImapServerSettings& server) {
   const std::string environmentVariable = account.providerSettings.value("passwordEnvironmentVariable", std::string());
   if (!environmentVariable.empty()) {
@@ -79,7 +80,7 @@ KeychainLocation keychainLocationForAccount(const AccountSettings& account) {
 
 namespace {
 
-// Places where earlier versions filed an IMAP password.
+// Places where earlier versions filed an IMAP password in the Keychain.
 std::vector<KeychainLocation> legacyKeychainLocations(const AccountSettings& account) {
   if (account.provider == "outlook" || account.provider == "gmail") {
     return {};
@@ -98,32 +99,43 @@ std::vector<KeychainLocation> legacyKeychainLocations(const AccountSettings& acc
 }  // namespace
 
 std::string readAccountSecret(const AccountSettings& account) {
-  const auto current = keychainLocationForAccount(account);
-  std::string secret = readPasswordFromKeychainIfPresent(current.service, current.account);
-  if (!secret.empty()) {
-    return secret;
-  }
-  for (const auto& legacy : legacyKeychainLocations(account)) {
-    secret = readPasswordFromKeychainIfPresent(legacy.service, legacy.account);
-    if (!secret.empty()) {
-      writePasswordToKeychain(current.service, current.account, secret);
-      deletePasswordFromKeychain(legacy.service, legacy.account);
-      return secret;
-    }
-  }
-  return {};
+  const auto location = keychainLocationForAccount(account);
+  return readSecret(location.service, location.account);
 }
 
 void saveAccountSecret(const AccountSettings& account, const std::string& secret) {
-  const auto current = keychainLocationForAccount(account);
-  for (const auto& legacy : legacyKeychainLocations(account)) {
-    deletePasswordFromKeychain(legacy.service, legacy.account);
+  const auto location = keychainLocationForAccount(account);
+  writeSecret(location.service, location.account, secret);
+}
+
+std::size_t migrateSecretsFromKeychain(const Settings& settings) {
+  if (secretsMigratedFromKeychain()) {
+    return 0;
   }
-  if (secret.empty()) {
-    deletePasswordFromKeychain(current.service, current.account);
-  } else {
-    writePasswordToKeychain(current.service, current.account, secret);
+  std::size_t movedCount = 0;
+  const auto moveSecret = [&](const KeychainLocation& from, const KeychainLocation& to) {
+    const std::string secret = readPasswordFromKeychainIfPresent(from.service, from.account);
+    if (secret.empty()) {
+      return;
+    }
+    if (readSecret(to.service, to.account).empty()) {
+      writeSecret(to.service, to.account, secret);
+      ++movedCount;
+    }
+    deletePasswordFromKeychain(from.service, from.account);
+  };
+  for (const auto& account : settings.accounts) {
+    const auto location = keychainLocationForAccount(account);
+    moveSecret(location, location);
+    for (const auto& legacy : legacyKeychainLocations(account)) {
+      moveSecret(legacy, location);
+    }
   }
+  moveSecret({geminiKeychainService, geminiKeychainAccount}, {geminiKeychainService, geminiKeychainAccount});
+  moveSecret({googleClientSecretKeychainService, googleClientSecretKeychainAccount},
+             {googleClientSecretKeychainService, googleClientSecretKeychainAccount});
+  markSecretsMigratedFromKeychain();
+  return movedCount;
 }
 
 std::unique_ptr<MailProvider> createMailProvider(const HttpClient& httpClient, const Settings& settings,

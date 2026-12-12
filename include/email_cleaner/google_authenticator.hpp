@@ -10,7 +10,7 @@
 namespace email_cleaner {
 
 // Signs in to one Google account with Google's browser sign-in (OAuth 2.0 for desktop apps:
-// a loopback redirect with PKCE) and keeps the refresh token in the macOS Keychain. Gmail then
+// a loopback redirect with PKCE) and keeps the refresh token in the secrets file. Gmail then
 // accepts the access token over IMAP, so no app password or 2-Step Verification is needed.
 class GoogleAuthenticator : public AccessTokenSource {
 public:

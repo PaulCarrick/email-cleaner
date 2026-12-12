@@ -16,7 +16,7 @@
 #include <openssl/sha.h>
 
 #include "email_cleaner/built_in_credentials.hpp"
-#include "email_cleaner/keychain.hpp"
+#include "email_cleaner/secret_store.hpp"
 #include "email_cleaner/text_utilities.hpp"
 
 extern char** environ;
@@ -208,12 +208,12 @@ std::string GoogleAuthenticator::clientIdentifier() const {
 }
 
 std::string GoogleAuthenticator::clientSecret() const {
-  // A client named in the settings keeps its secret in the Keychain; otherwise the built-in one is used.
+  // A client named in the settings keeps its secret in the secrets file; otherwise the built-in one is used.
   if (!googleSettings.applicationClientIdentifier.empty()) {
     const std::string secret =
-      readPasswordFromKeychainIfPresent(googleClientSecretKeychainService, googleClientSecretKeychainAccount);
+      readSecret(googleClientSecretKeychainService, googleClientSecretKeychainAccount);
     if (secret.empty()) {
-      throw std::runtime_error("The secret for the Google client in the settings is not in the Keychain.");
+      throw std::runtime_error("The secret for the Google client in the settings is not saved.");
     }
     return secret;
   }
@@ -224,7 +224,7 @@ std::string GoogleAuthenticator::accessToken(bool forceRefresh) {
   if (!forceRefresh && !cachedAccessToken.empty()) {
     return cachedAccessToken;
   }
-  const std::string refreshToken = readPasswordFromKeychainIfPresent(keychainService, account.emailAddress);
+  const std::string refreshToken = readSecret(keychainService, account.emailAddress);
   if (!refreshToken.empty()) {
     try {
       cachedAccessToken = refreshAccessToken(refreshToken);
@@ -299,7 +299,7 @@ std::string GoogleAuthenticator::storeTokensFromResponse(const std::string& resp
   const auto accessTokenText = tokenDocument.at("access_token").get<std::string>();
   const auto refreshToken = tokenDocument.value("refresh_token", std::string());
   if (!refreshToken.empty()) {
-    writePasswordToKeychain(keychainService, account.emailAddress, refreshToken);
+    writeSecret(keychainService, account.emailAddress, refreshToken);
   }
   return accessTokenText;
 }

@@ -111,7 +111,7 @@ TEST(DuplicateFinderTests, SameBodyWithDifferentSubjectIsDuplicate) {
 
 TEST(DuplicateFinderTests, JudgeComparesLookAlikeBodiesAndCanMergeThem) {
   FakeContentJudge judge;
-  judge.groupsToReturn = {{0, 1}};
+  judge.scoreToReturn = 95;
   const DuplicateFinder finder("master", &judge);
   const auto actions = finder.findDuplicates({
     makeMessage("first", "master", "2026-01-01T10:00:00Z", "Deals", newsletter + "https://shop.example/a?id=1"),
@@ -120,8 +120,8 @@ TEST(DuplicateFinderTests, JudgeComparesLookAlikeBodiesAndCanMergeThem) {
     makeMessage("unrelated", "other", "2026-01-01T10:00:00Z", "Deals", "A completely different letter about the school "
                 "bake sale next Friday, with a list of who brings cookies and who brings the lemonade stand."),
   });
-  ASSERT_EQ(judge.groupRequests.size(), 1u);
-  EXPECT_EQ(judge.groupRequests.front().size(), 2u);
+  ASSERT_EQ(judge.scoreRequests.size(), 1u);
+  EXPECT_EQ(judge.scoreRequests.front().size(), 2u);
   EXPECT_EQ(actions.size(), 2u);
   EXPECT_TRUE(containsMessage(actions, "second"));
   EXPECT_TRUE(containsMessage(actions, "third"));
@@ -136,5 +136,37 @@ TEST(DuplicateFinderTests, JudgeIsNotAskedAboutUnrelatedBodies) {
                 "Minutes of the board meeting: the budget was approved, the roof repair is scheduled for May, "
                 "and the next meeting moves to the library on the second Tuesday."),
   });
-  EXPECT_TRUE(judge.groupRequests.empty());
+  EXPECT_TRUE(judge.scoreRequests.empty());
+}
+
+TEST(DuplicateFinderTests, JudgeScoreBelowThresholdIsNotAMatch) {
+  FakeContentJudge judge;
+  judge.scoreToReturn = 89;
+  const DuplicateFinder finder("master", &judge, 90);
+  const auto actions = finder.findDuplicates({
+    makeMessage("first", "master", "2026-01-01T10:00:00Z", "Deals", newsletter + "https://shop.example/a?id=1"),
+    makeMessage("second", "other", "2026-01-02T10:00:00Z", "Deals", newsletter + "https://shop.example/a?id=2"),
+  });
+  EXPECT_EQ(judge.scoreRequests.size(), 1u);
+  EXPECT_TRUE(actions.empty());
+}
+
+TEST(DuplicateFinderTests, WithoutJudgeLookAlikesAreComparedWordByWord) {
+  const auto changedBody = std::string(newsletter);
+  // Same words with a different tracking link: 100% by words, so a match.
+  const DuplicateFinder strict("master", nullptr, 100);
+  EXPECT_EQ(strict.findDuplicates({
+              makeMessage("first", "master", "2026-01-01T10:00:00Z", "Deals", newsletter + "https://x.example/?t=1"),
+              makeMessage("second", "other", "2026-01-02T10:00:00Z", "Deals", newsletter + "https://x.example/?t=2"),
+            }).size(),
+            1u);
+  // One word in about forty is different: about 97%, a match at 90% but not at 100%.
+  const std::string edited = "Hello friend, here is this week's roundup of the best deals in our store. Garden tools are "
+                             "thirty percent off, and every order over fifty dollars ships free until Sunday night. Read more ";
+  const std::vector<email_cleaner::EmailMessage> pair = {
+    makeMessage("first", "master", "2026-01-01T10:00:00Z", "Deals", newsletter + "and more text to make it longer for phrases"),
+    makeMessage("second", "other", "2026-01-02T10:00:00Z", "Deals", edited + "and more text to make it longer for phrases"),
+  };
+  EXPECT_EQ(DuplicateFinder("master", nullptr, 90).findDuplicates(pair).size(), 1u);
+  EXPECT_TRUE(DuplicateFinder("master", nullptr, 100).findDuplicates(pair).empty());
 }

@@ -7,8 +7,11 @@
 #include <tuple>
 #include <utility>
 
+#include <openssl/sha.h>
+
 #include "email_cleaner/body_similarity.hpp"
 #include "email_cleaner/text_utilities.hpp"
+#include "email_cleaner/word_similarity.hpp"
 
 namespace email_cleaner {
 
@@ -40,9 +43,16 @@ private:
   std::vector<std::size_t> parents;
 };
 
-// Only the readable body counts: sender, subject and date do not.
-std::uint64_t computeContentKey(const EmailMessage& message) {
-  return computeStableHash(normalizeWhitespace(message.bodyText));
+// Most bodies sent to Gemini in one request, and most pairs scored in one request.
+constexpr std::size_t maximumPairsPerRequest = 20;
+
+// SHA-256 checksum of the readable body, ignoring spacing and capitals. Only the body counts:
+// sender, subject and date do not.
+std::string computeContentKey(const EmailMessage& message) {
+  const std::string normalized = normalizeWhitespace(message.bodyText);
+  unsigned char digest[SHA256_DIGEST_LENGTH];
+  SHA256(reinterpret_cast<const unsigned char*>(normalized.data()), normalized.size(), digest);
+  return std::string(reinterpret_cast<const char*>(digest), sizeof(digest));
 }
 
 bool hasComparableContent(const EmailMessage& message) {
@@ -51,8 +61,8 @@ bool hasComparableContent(const EmailMessage& message) {
 
 }  // namespace
 
-DuplicateFinder::DuplicateFinder(std::string masterAccountName, ContentJudge* contentJudge)
-  : masterAccountName(std::move(masterAccountName)), contentJudge(contentJudge) {}
+DuplicateFinder::DuplicateFinder(std::string masterAccountName, ContentJudge* contentJudge, int matchThreshold)
+  : masterAccountName(std::move(masterAccountName)), contentJudge(contentJudge), matchThreshold(matchThreshold) {}
 
 bool DuplicateFinder::isPreferredKeeper(const EmailMessage& candidate, const EmailMessage& current) const {
   const bool candidateInMaster = candidate.accountName == masterAccountName;
@@ -69,7 +79,7 @@ std::vector<CleanupAction> DuplicateFinder::findDuplicates(const std::vector<Ema
   DisjointSets groups(messages.size());
 
   // Rule 1: identical bodies, ignoring case and whitespace.
-  std::map<std::uint64_t, std::vector<std::size_t>> indexesByContentKey;
+  std::map<std::string, std::vector<std::size_t>> indexesByContentKey;
   for (std::size_t index = 0; index < messages.size(); ++index) {
     if (hasComparableContent(messages[index])) {
       indexesByContentKey[computeContentKey(messages[index])].push_back(index);
@@ -82,38 +92,57 @@ std::vector<CleanupAction> DuplicateFinder::findDuplicates(const std::vector<Ema
   }
 
   // Rule 2: bodies that look alike but are not identical (tracking links, names, footers) are
-  // found on this computer, and only those are sent to the judge, one representative per body.
-  if (contentJudge != nullptr) {
-    std::vector<std::size_t> representatives;
-    std::vector<std::string> bodies;
-    for (const auto& [contentKey, indexes] : indexesByContentKey) {
-      representatives.push_back(indexes.front());
-      bodies.push_back(messages[indexes.front()].bodyText);
+  // found on this computer and scored, one representative per distinct body: by the judge when
+  // there is one, otherwise word by word. A score at or above the threshold is a match.
+  std::vector<std::size_t> representatives;
+  std::vector<std::string> bodies;
+  for (const auto& [contentKey, indexes] : indexesByContentKey) {
+    representatives.push_back(indexes.front());
+    bodies.push_back(messages[indexes.front()].bodyText);
+  }
+  const auto candidatePairs = BodySimilarity().findSimilarPairs(bodies);
+  const auto joinIfMatching = [&](std::size_t first, std::size_t second, int percent) {
+    if (percent >= matchThreshold) {
+      groups.join(representatives[first], representatives[second]);
     }
-    DisjointSets lookAlikes(representatives.size());
-    for (const auto& [first, second] : BodySimilarity().findSimilarPairs(bodies)) {
-      lookAlikes.join(first, second);
+  };
+
+  if (contentJudge == nullptr) {
+    for (const auto& [first, second] : candidatePairs) {
+      joinIfMatching(first, second,
+                     wordMatchPercent(bodies[first], bodies[second], matchThreshold));
     }
-    std::map<std::size_t, std::vector<std::size_t>> positionsByRoot;
-    for (std::size_t position = 0; position < representatives.size(); ++position) {
-      positionsByRoot[lookAlikes.findRoot(position)].push_back(position);
-    }
-    for (const auto& [root, positions] : positionsByRoot) {
-      for (std::size_t begin = 0; begin + 1 < positions.size(); begin += maximumVariantsPerRequest) {
-        const std::size_t end = std::min(begin + maximumVariantsPerRequest, positions.size());
-        if (end - begin < 2) {
-          continue;
+  } else {
+    // Requests hold at most a dozen bodies and twenty pairs.
+    std::size_t next = 0;
+    while (next < candidatePairs.size()) {
+      std::vector<std::size_t> requestBodies;
+      std::map<std::size_t, std::size_t> localIndexByPosition;
+      std::vector<std::pair<std::size_t, std::size_t>> localPairs;
+      std::vector<std::pair<std::size_t, std::size_t>> positionPairs;
+      while (next < candidatePairs.size() && localPairs.size() < maximumPairsPerRequest) {
+        const auto [first, second] = candidatePairs[next];
+        const std::size_t newBodies = (localIndexByPosition.count(first) == 0 ? 1 : 0) +
+                                      (localIndexByPosition.count(second) == 0 ? 1 : 0);
+        if (!localPairs.empty() && requestBodies.size() + newBodies > maximumVariantsPerRequest) {
+          break;
         }
-        std::vector<EmailMessage> variants;
-        for (std::size_t offset = begin; offset < end; ++offset) {
-          variants.push_back(messages[representatives[positions[offset]]]);
-        }
-        for (const auto& sameGroup : contentJudge->groupSameContent(variants)) {
-          for (std::size_t member = 1; member < sameGroup.size(); ++member) {
-            groups.join(representatives[positions[begin + sameGroup[member]]],
-                        representatives[positions[begin + sameGroup.front()]]);
+        for (const std::size_t position : {first, second}) {
+          if (localIndexByPosition.emplace(position, requestBodies.size()).second) {
+            requestBodies.push_back(position);
           }
         }
+        localPairs.emplace_back(localIndexByPosition.at(first), localIndexByPosition.at(second));
+        positionPairs.emplace_back(first, second);
+        ++next;
+      }
+      std::vector<EmailMessage> requestMessages;
+      for (const std::size_t position : requestBodies) {
+        requestMessages.push_back(messages[representatives[position]]);
+      }
+      const auto scores = contentJudge->scoreSimilarity(requestMessages, localPairs);
+      for (std::size_t index = 0; index < positionPairs.size() && index < scores.size(); ++index) {
+        joinIfMatching(positionPairs[index].first, positionPairs[index].second, scores[index]);
       }
     }
   }

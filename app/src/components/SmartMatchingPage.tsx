@@ -25,7 +25,7 @@ export function SmartMatchingPage(props: {
       <section className="card">
         <Toggle
           label="Use Gemini"
-          description="Compares email bodies that look alike but differ in small things like tracking links or your name, and confirms which emails are really verification codes."
+          description="Scores email bodies that look alike but are not identical, instead of the word-by-word comparison, and confirms which emails are really verification codes."
           checked={gemini.enabled}
           onChange={(enabled) => setGemini({ enabled })}
         />
@@ -33,18 +33,18 @@ export function SmartMatchingPage(props: {
 
       <section className={gemini.enabled ? "card" : "card dimmed"}>
         <h2 className="card-title">
-          API key {props.hasSavedKey && <StatusPill tone="success">Saved in Keychain</StatusPill>}
+          API key {props.hasSavedKey && <StatusPill tone="success">Saved</StatusPill>}
         </h2>
         <TextField
           label="Gemini API key"
           type="password"
           value={props.pendingKey}
-          placeholder={props.hasSavedKey ? "•••••••• saved in your Keychain" : "Paste your key"}
+          placeholder={props.hasSavedKey ? "•••••••• saved on this Mac" : "Paste your key"}
           autoComplete="new-password"
           monospace
           hint={
             <>
-              Stored in your Mac's Keychain.{" "}
+              Saved in a file only your Mac user account can read.{" "}
               <button type="button" className="link" onClick={() => openExternal("https://aistudio.google.com/apikey")}>
                 Get a key from Google AI Studio <Icon name="external" size={13} />
               </button>
@@ -72,7 +72,7 @@ export function SmartMatchingPage(props: {
             value={gemini.apiKeyEnvironmentVariable}
             placeholder="GEMINI_API_KEY"
             monospace
-            hint="When this variable is set, it is used instead of the Keychain."
+            hint="When this variable is set, it is used instead of the saved key."
             onChange={(value) => setGemini({ apiKeyEnvironmentVariable: value.trim() })}
           />
         </Disclosure>

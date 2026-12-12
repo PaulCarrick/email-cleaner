@@ -10,7 +10,7 @@
 #include "email_cleaner/background_service.hpp"
 #include "email_cleaner/google_authenticator.hpp"
 #include "email_cleaner/http_client.hpp"
-#include "email_cleaner/keychain.hpp"
+#include "email_cleaner/secret_store.hpp"
 #include "email_cleaner/mailbox_cleaner.hpp"
 #include "email_cleaner/move_journal.hpp"
 #include "email_cleaner/provider_factory.hpp"
@@ -41,7 +41,7 @@ void printUsage() {
                "for every run. Nothing is ever deleted.\n"
                "\n"
                "set-secret reads a password (or a Gemini API key) from standard input and stores it\n"
-               "in the macOS Keychain; empty input removes it. For an Outlook account it removes the\n"
+               "in the secrets file; empty input removes it. For an Outlook account it removes the\n"
                "saved sign-in, so the next run signs in again. list-runs, test-connection and\n"
                "secret-status print JSON for the settings app. serve runs the background service\n"
                "that the app uses for batch runs, window by window from today back.\n"
@@ -117,9 +117,9 @@ int setSecret(const Settings& settings, const CommandLine& commandLine) {
     const char* keychainAccount =
       commandLine.gemini ? email_cleaner::geminiKeychainAccount : email_cleaner::googleClientSecretKeychainAccount;
     if (secret.empty()) {
-      email_cleaner::deletePasswordFromKeychain(service, keychainAccount);
+      email_cleaner::deleteSecret(service, keychainAccount);
     } else {
-      email_cleaner::writePasswordToKeychain(service, keychainAccount, secret);
+      email_cleaner::writeSecret(service, keychainAccount, secret);
     }
   } else {
     const auto& account = settings.findAccount(commandLine.accountName);
@@ -134,11 +134,13 @@ int setSecret(const Settings& settings, const CommandLine& commandLine) {
 
 int printSecretStatus(const Settings& settings) {
   nlohmann::json status;
-  status["gemini"] = !email_cleaner::readPasswordFromKeychainIfPresent(email_cleaner::geminiKeychainService,
+  // The app asks for the status when it opens, which is when secrets leave the Keychain (once).
+  status["movedFromKeychain"] = email_cleaner::migrateSecretsFromKeychain(settings);
+  status["gemini"] = !email_cleaner::readSecret(email_cleaner::geminiKeychainService,
                                                                       email_cleaner::geminiKeychainAccount)
                         .empty();
   status["googleSignInAvailable"] = email_cleaner::isGoogleSignInAvailable(settings.google);
-  status["googleClientSecret"] = !email_cleaner::readPasswordFromKeychainIfPresent(
+  status["googleClientSecret"] = !email_cleaner::readSecret(
                                     email_cleaner::googleClientSecretKeychainService,
                                     email_cleaner::googleClientSecretKeychainAccount)
                                     .empty();
@@ -187,6 +189,8 @@ int main(int argumentCount, char* argumentValues[]) {
       std::cout << "Settings are valid.\n";
       return 0;
     }
+    // Secrets saved in the Keychain by earlier versions move to the secrets file once.
+    email_cleaner::migrateSecretsFromKeychain(settings);
     if (commandLine.command == "test-connection") {
       return testConnection(settings, commandLine.accountName);
     }

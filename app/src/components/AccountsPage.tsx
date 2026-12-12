@@ -283,7 +283,7 @@ function AccountEditor(props: EditorProps) {
               label="Password"
               type="password"
               value={props.pendingPassword}
-              placeholder={props.hasSecret ? "•••••••• saved in your Keychain" : "Enter the password"}
+              placeholder={props.hasSecret ? "•••••••• saved on this Mac" : "Enter the password"}
               autoComplete="new-password"
               hint={
                 <>
@@ -296,7 +296,7 @@ function AccountEditor(props: EditorProps) {
                       <br />
                     </>
                   )}
-                  Stored in your Mac's Keychain, never in the settings file.
+                  Saved in a file only your Mac user account can read, never in the settings file.
                 </>
               }
               onChange={props.onPasswordChange}
@@ -307,7 +307,7 @@ function AccountEditor(props: EditorProps) {
               <div className="sign-in-row">
                 {props.hasSecret ? <StatusPill tone="success">Signed in</StatusPill> : <StatusPill tone="neutral">Not signed in yet</StatusPill>}
                 <span className="field-hint">
-                  You sign in with {type.signInName} in your browser. The sign-in is kept in your Keychain.
+                  You sign in with {type.signInName} in your browser. The sign-in is saved on this Mac.
                 </span>
               </div>
             </div>
@@ -361,7 +361,7 @@ function AccountEditor(props: EditorProps) {
           {usesPassword ? (
             <div className="field-grid">
               <TextField
-                label="Keychain service"
+                label="Saved password name"
                 value={providerSettings.keychainService ?? ""}
                 placeholder={defaultKeychainService}
                 monospace
@@ -372,7 +372,7 @@ function AccountEditor(props: EditorProps) {
                 value={providerSettings.passwordEnvironmentVariable ?? ""}
                 placeholder="Not used"
                 monospace
-                hint="Read the password from this variable instead of the Keychain."
+                hint="Read the password from this variable instead of the saved one."
                 onChange={(value) => setProviderSetting("passwordEnvironmentVariable", value.trim() || undefined)}
               />
             </div>
