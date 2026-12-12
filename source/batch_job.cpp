@@ -235,9 +235,13 @@ void BatchJob::connect() {
       oldestMail = *accountOldest;
     }
   }
-  if (settings.gemini.enabled && httpClient != nullptr) {
+  ContentJudge* baseJudge = injectedJudge.get();
+  if (baseJudge == nullptr && settings.gemini.enabled && httpClient != nullptr) {
     geminiJudge = std::make_unique<GeminiContentJudge>(*httpClient, settings.gemini);
-    contentJudge = std::make_unique<CountingJudge>(*geminiJudge, settings.matchThreshold, [this](const std::string& line) {
+    baseJudge = geminiJudge.get();
+  }
+  if (baseJudge != nullptr) {
+    contentJudge = std::make_unique<CountingJudge>(*baseJudge, settings.matchThreshold, [this](const std::string& line) {
       {
         std::lock_guard lock(mutex);
         if (line.rfind("Asking", 0) == 0 || line.rfind("Asked", 0) == 0) {
@@ -475,16 +479,18 @@ void BatchJob::run() {
           cleanable.push_back(message);
         }
       }
+      // Matching runs without the lock: Gemini's progress is logged as it goes, and log() takes
+      // the lock itself.
+      const auto ruleActions = RuleEngine(settings.rules, currentTime).apply(messages);
+      const auto cleanupActions =
+        MailboxCleaner::mergeActions(duplicateFinder.findDuplicates(cleanable),
+                                     verificationDetector.findOldVerificationCodes(cleanable, currentTime));
       std::vector<CleanupAction> actions;
       {
         std::lock_guard lock(mutex);  // The ignore list changes when the user ticks Ignore.
         // Rules are checked in the same pass; an email a rule acts on is not also moved as a duplicate.
-        actions = giveRulesPriority(
-          ignoreList.removeIgnored(RuleEngine(settings.rules, currentTime).apply(messages), messages),
-          ignoreList.removeIgnored(
-            MailboxCleaner::mergeActions(duplicateFinder.findDuplicates(cleanable),
-                                         verificationDetector.findOldVerificationCodes(cleanable, currentTime)),
-            messages));
+        actions = giveRulesPriority(ignoreList.removeIgnored(ruleActions, messages),
+                                    ignoreList.removeIgnored(cleanupActions, messages));
       }
       auto windowEntries = buildPreviewEntries(actions, messages, settings);
 

@@ -53,6 +53,9 @@ public:
   // or on its own thread once the scan has stopped.
   void moveFound();
 
+  // Uses this judge in place of Gemini (for tests). Its requests are counted and logged like Gemini's.
+  void useContentJudge(std::unique_ptr<ContentJudge> judge) { injectedJudge = std::move(judge); }
+
   // Adds a line to the run's log, such as sign-in instructions printed while connecting.
   void appendLog(const std::string& line) { log(line); }
 
@@ -108,6 +111,7 @@ private:
   BatchMode mode;
   ProviderFactory providerFactory;
   const HttpClient* httpClient;
+  std::unique_ptr<ContentJudge> injectedJudge;
   std::unique_ptr<ContentJudge> geminiJudge;
   std::unique_ptr<ContentJudge> contentJudge;
   std::unique_ptr<MoveJournal> journal;

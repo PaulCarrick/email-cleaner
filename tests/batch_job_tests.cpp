@@ -1,4 +1,8 @@
+#include <chrono>
+#include <cstdlib>
 #include <filesystem>
+#include <future>
+#include <iostream>
 
 #include <gtest/gtest.h>
 
@@ -216,4 +220,42 @@ TEST(BatchJobTests, FlaggedEmailIsNotMovedAsADuplicateUnlessAllowed) {
     job.run();
     EXPECT_EQ(job.status()["duplicateGroups"], protectFlagged ? 0 : 1);
   }
+}
+
+namespace {
+
+// Scores every look-alike pair as identical, like Gemini would for near-copies.
+class AlwaysSameJudge : public email_cleaner::ContentJudge {
+public:
+  std::vector<int> scoreSimilarity(const std::vector<email_cleaner::EmailMessage>&,
+                                   const std::vector<std::pair<std::size_t, std::size_t>>& pairs) override {
+    return std::vector<int>(pairs.size(), 100);
+  }
+  bool isVerificationCode(const email_cleaner::EmailMessage&) override { return true; }
+};
+
+}  // namespace
+
+// Gemini's progress lines are logged while matching; that once locked the job's own mutex twice
+// ("resource deadlock would occur" on Windows, a hang elsewhere).
+TEST(BatchJobTests, SmartMatchingLogsWithoutDeadlocking) {
+  BatchFixture fixture("smart-matching");
+  fixture.master->addScannable(
+    "INBOX", makeMessage("", "", "2026-12-09T13:00:00Z", "News",
+                         "The weekly newsletter about gardens, birds and the weather in the valley this week"));
+  fixture.other->addScannable(
+    "INBOX", makeMessage("", "", "2026-12-09T13:05:00Z", "News",
+                         "The weekly newsletter about gardens, birds and the weather in the valley this week!!"));
+  auto job = fixture.makeJob(email_cleaner::BatchMode::Preview);
+  job.useContentJudge(std::make_unique<AlwaysSameJudge>());
+
+  auto finished = std::async(std::launch::async, [&job] { job.run(); });
+  if (finished.wait_for(std::chrono::seconds(30)) != std::future_status::ready) {
+    std::cerr << "The batch job did not finish: matching deadlocked.\n";
+    std::abort();  // The stuck thread can't be joined.
+  }
+  finished.get();
+  const auto status = job.status();
+  EXPECT_NE(status.value("state", std::string()), "failed") << status.dump();
+  EXPECT_GT(status["progress"].value("geminiRequests", 0), 0) << status.dump();
 }
