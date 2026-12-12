@@ -507,3 +507,6 @@ code { font-family: var(--mono); }
 .progress-fields { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 4px 12px; margin: 0; font-size: 13px; }
 .progress-fields dt { color: var(--text); }
 .progress-fields dd { margin: 0; color: var(--text-h); overflow-wrap: anywhere; }
+.match-percent { flex: none; font-size: 13px; font-weight: 700; color: var(--text-h); white-space: nowrap; }
+.preview-copy-heading { flex-wrap: nowrap; justify-content: flex-start; }
+.preview-copy-heading .preview-copy-account { flex: 1 1 auto; min-width: 0; }

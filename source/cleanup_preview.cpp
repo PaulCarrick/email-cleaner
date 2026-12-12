@@ -61,6 +61,7 @@ nlohmann::json actionToJson(const CleanupAction& action) {
     {"reason", action.reason == CleanupReason::Duplicate ? "duplicate" : "verificationCode"},
     {"keptMessageAccountName", action.keptMessageAccountName},
     {"keptMessageIdentifier", action.keptMessageIdentifier},
+    {"matchPercent", action.matchPercent},
     {"identifier", message.identifier},
     {"accountName", message.accountName},
     {"folderIdentifier", message.folderIdentifier},
@@ -79,6 +80,7 @@ CleanupAction actionFromJson(const nlohmann::json& document) {
     document.at("reason").get<std::string>() == "duplicate" ? CleanupReason::Duplicate : CleanupReason::OldVerificationCode;
   action.keptMessageAccountName = document.value("keptMessageAccountName", std::string());
   action.keptMessageIdentifier = document.value("keptMessageIdentifier", std::string());
+  action.matchPercent = document.value("matchPercent", 100);
   EmailMessage& message = action.message;
   message.identifier = document.at("identifier").get<std::string>();
   message.accountName = document.at("accountName").get<std::string>();
@@ -145,7 +147,9 @@ std::vector<PreviewEntry> buildPreviewEntries(const std::vector<CleanupAction>& 
     nlohmann::json copiesDocument = nlohmann::json::array();
     copiesDocument.push_back(describeCopy(keeper, settings, true));
     for (const std::size_t copyIndex : copyIndexes) {
-      copiesDocument.push_back(describeCopy(actions[copyIndex].message, settings, false));
+      auto copyDocument = describeCopy(actions[copyIndex].message, settings, false);
+      copyDocument["matchPercent"] = actions[copyIndex].matchPercent;
+      copiesDocument.push_back(std::move(copyDocument));
     }
     nlohmann::json accounts = nlohmann::json::array();
     for (const auto& copy : copiesDocument) {

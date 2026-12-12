@@ -30,6 +30,8 @@ export interface PreviewCopy {
   folder: string;
   received: string;
   kept: boolean;
+  // For copies that move: how much of the body matches the kept copy, 0 to 100.
+  matchPercent?: number;
 }
 
 export interface PreviewGroup {
@@ -311,7 +313,7 @@ function previewEntries(count: number): ResultEntry[] {
               bodyLines: ["Hi Paul,", `This is test message number ${index + 1}.`, "End of test."],
               copies: [
                 { account: "paul", accountAddress: "paul.j.carrick@gmail.com", sender: "paul@example.com", subject: `Test #${index + 1}`, folder: "INBOX", received: "2026-11-20T14:02:00Z", kept: true },
-                { account: "study", accountAddress: "paul@freestudy.bible", sender: "paulandvirginiacarrick@gmail.com", subject: `Test #${index + 1} (copy)`, folder: "INBOX", received: "2026-11-20T14:03:00Z", kept: false },
+                { account: "study", accountAddress: "paul@freestudy.bible", sender: "paulandvirginiacarrick@gmail.com", subject: `Test #${index + 1} (copy)`, folder: "INBOX", received: "2026-11-20T14:03:00Z", kept: false, matchPercent: index % 3 === 0 ? 100 : 94 - (index % 4) },
               ],
             },
           },

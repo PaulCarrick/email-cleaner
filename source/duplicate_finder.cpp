@@ -101,8 +101,11 @@ std::vector<CleanupAction> DuplicateFinder::findDuplicates(const std::vector<Ema
     bodies.push_back(messages[indexes.front()].bodyText);
   }
   const auto candidatePairs = BodySimilarity().findSimilarPairs(bodies);
+  // Scores of matching pairs, by representative positions, to report each copy's match.
+  std::map<std::pair<std::size_t, std::size_t>, int> scoreByPair;
   const auto joinIfMatching = [&](std::size_t first, std::size_t second, int percent) {
     if (percent >= matchThreshold) {
+      scoreByPair[{std::min(first, second), std::max(first, second)}] = percent;
       groups.join(representatives[first], representatives[second]);
     }
   };
@@ -147,6 +150,32 @@ std::vector<CleanupAction> DuplicateFinder::findDuplicates(const std::vector<Ema
     }
   }
 
+  // Which representative stands for each message's body.
+  std::vector<std::size_t> representativePositionByMessage(messages.size(), representatives.size());
+  {
+    std::size_t position = 0;
+    for (const auto& [contentKey, indexes] : indexesByContentKey) {
+      for (const std::size_t index : indexes) {
+        representativePositionByMessage[index] = position;
+      }
+      ++position;
+    }
+  }
+  // Identical bodies are 100%; a scored pair keeps its score; copies joined through another copy
+  // are compared with the kept one word by word.
+  const auto matchPercentBetween = [&](std::size_t copyIndex, std::size_t keeperIndex) {
+    const std::size_t copyPosition = representativePositionByMessage[copyIndex];
+    const std::size_t keeperPosition = representativePositionByMessage[keeperIndex];
+    if (copyPosition == keeperPosition) {
+      return 100;
+    }
+    const auto scored = scoreByPair.find({std::min(copyPosition, keeperPosition), std::max(copyPosition, keeperPosition)});
+    if (scored != scoreByPair.end()) {
+      return scored->second;
+    }
+    return wordMatchPercent(messages[copyIndex].bodyText, messages[keeperIndex].bodyText);
+  };
+
   std::map<std::size_t, std::vector<std::size_t>> membersByRoot;
   for (std::size_t index = 0; index < messages.size(); ++index) {
     membersByRoot[groups.findRoot(index)].push_back(index);
@@ -166,7 +195,8 @@ std::vector<CleanupAction> DuplicateFinder::findDuplicates(const std::vector<Ema
     for (const std::size_t memberIndex : members) {
       if (memberIndex != keeperIndex) {
         actions.push_back(CleanupAction{messages[memberIndex], CleanupReason::Duplicate,
-                                        messages[keeperIndex].accountName, messages[keeperIndex].identifier});
+                                        messages[keeperIndex].accountName, messages[keeperIndex].identifier,
+                                        matchPercentBetween(memberIndex, keeperIndex)});
       }
     }
   }

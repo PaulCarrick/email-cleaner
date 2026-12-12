@@ -12,7 +12,12 @@ export function CopyDetails(props: { copy: PreviewCopy }) {
     <div className={copy.kept ? "preview-copy kept" : "preview-copy"}>
       <div className="preview-copy-heading">
         <span className="preview-copy-account">{copy.accountAddress}</span>
-        {copy.kept ? <StatusPill tone="success">Kept</StatusPill> : <StatusPill tone="accent">Moves to Duplicates</StatusPill>}
+        {copy.kept ? <StatusPill tone="success">Kept</StatusPill> : <StatusPill tone="accent">Moves</StatusPill>}
+        {!copy.kept && copy.matchPercent !== undefined && (
+          <span className="match-percent" title="How much of this email's body matches the kept copy">
+            {copy.matchPercent}%
+          </span>
+        )}
       </div>
       <dl className="preview-fields">
         <dt>Sender</dt>

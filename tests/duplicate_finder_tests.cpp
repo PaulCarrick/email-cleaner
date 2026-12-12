@@ -170,3 +170,18 @@ TEST(DuplicateFinderTests, WithoutJudgeLookAlikesAreComparedWordByWord) {
   EXPECT_EQ(DuplicateFinder("master", nullptr, 90).findDuplicates(pair).size(), 1u);
   EXPECT_TRUE(DuplicateFinder("master", nullptr, 100).findDuplicates(pair).empty());
 }
+
+TEST(DuplicateFinderTests, ReportsEachCopysMatchWithTheKeptCopy) {
+  FakeContentJudge judge;
+  judge.scoreToReturn = 93;
+  const DuplicateFinder finder("master", &judge, 90);
+  const auto actions = finder.findDuplicates({
+    makeMessage("kept", "master", "2026-01-01T10:00:00Z", "Deals", newsletter + "https://shop.example/a?id=1"),
+    makeMessage("similar", "other", "2026-01-02T10:00:00Z", "Deals", newsletter + "https://shop.example/a?id=2"),
+    makeMessage("identical", "other", "2026-01-03T10:00:00Z", "Deals", newsletter + "https://shop.example/a?id=1"),
+  });
+  ASSERT_EQ(actions.size(), 2u);
+  for (const auto& action : actions) {
+    EXPECT_EQ(action.matchPercent, action.message.identifier == "identical" ? 100 : 93);
+  }
+}
