@@ -45,8 +45,8 @@ Each rule has a name, an on/off switch, the accounts it applies to (all by defau
 must all match, an action, and "stop checking other rules".
 
 - Conditions: sender (address or name) contains, To or Cc contains, subject contains, body
-  contains (comma-separated values match any of them, ignoring capitals), older than N days, and
-  has attachments.
+  contains (comma-separated values match any of them, ignoring capitals), older than N days, has
+  attachments, and flagged or starred.
 - Actions, always within the email's own account and logged for Move back: **Move** to a folder,
   **Delete** (moves to Deleted Items; nothing is permanently deleted), **Archive** (the Archive
   folder, or All Mail in Gmail) and **Mark as junk** (the Junk folder).
@@ -234,6 +234,7 @@ Copy `config/settings.example.json` to `~/.config/email-cleaner/settings.json` a
 | `accounts` | Each account's `name` (your label), `emailAddress`, `provider` and `providerSettings`. See [Account login details](#account-login-details). |
 | `duplicatesFolderName` | Folder in the master account that receives moved mail. Default `Duplicates`. An existing folder inside another (`Cleanup/Duplicates`) works too; a new name is created at the top level. The app can list the master account's folders to choose from. |
 | `duplicatesInMasterAccount` | `true` (default): everything goes to the duplicates folder in the master account. `false`: each account moves its duplicates to the duplicates folder in that same account, with no copying between accounts. |
+| `protectFlaggedEmails` | `true` (default): flagged (Outlook) or starred (Gmail) emails are never moved as duplicates or old verification codes. Rules still apply to them. |
 | `protectedSenders` | Senders whose email is never cleaned (no duplicates, codes or rules): an address, or a domain such as `work.com` that also covers its subdomains. |
 | `excludedFolders` | Folders that are not scanned, by name, path (`Archive/2019`), or special use (`\Trash`, `\Junk`, `\Sent`, `\Drafts`, `\All`). A top-level name also excludes its subfolders. |
 | `verificationCodeMaximumAgeDays` | Verification-code emails older than this are moved. Default 7. |

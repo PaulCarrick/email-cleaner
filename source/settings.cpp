@@ -110,6 +110,7 @@ Settings parseSettings(const std::string& jsonText) {
     settings.duplicatesInMasterAccount = document.value("duplicatesInMasterAccount", true);
     settings.excludedFolders = document.value("excludedFolders", defaultExcludedFolders);
     settings.protectedSenders = document.value("protectedSenders", std::vector<std::string>{});
+    settings.protectFlaggedEmails = document.value("protectFlaggedEmails", true);
     settings.verificationCodeMaximumAgeDays = document.value("verificationCodeMaximumAgeDays", 7);
     settings.verificationPhrases = document.value("verificationPhrases", defaultVerificationPhrases);
 
@@ -197,7 +198,7 @@ Settings parseSettings(const std::string& jsonText) {
 
 
   std::set<std::string> ruleNames;
-  const std::set<std::string> knownFields = {"sender", "recipient", "subject", "body", "olderThanDays", "hasAttachments"};
+  const std::set<std::string> knownFields = {"sender", "recipient", "subject", "body", "olderThanDays", "hasAttachments", "flagged"};
   for (const auto& rule : settings.rules) {
     requireCondition(!rule.name.empty(), "every rule needs a name");
     requireCondition(ruleNames.insert(rule.name).second, "rule name \"" + rule.name + "\" is repeated");

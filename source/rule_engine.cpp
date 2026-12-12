@@ -77,6 +77,8 @@ bool RuleEngine::matches(const MailRule& rule, const EmailMessage& message) cons
       } catch (const std::exception&) {
         satisfied = false;
       }
+    } else if (condition.field == "flagged") {
+      satisfied = message.isFlagged == (toLowerCase(condition.value) != "false");
     } else if (condition.field == "hasAttachments") {
       satisfied = message.hasAttachments == (toLowerCase(condition.value) != "false");
     }

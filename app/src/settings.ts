@@ -29,7 +29,7 @@ export interface GeminiSettings {
   maximumCharactersPerMessage: number;
 }
 
-export type RuleConditionField = "sender" | "recipient" | "subject" | "body" | "olderThanDays" | "hasAttachments";
+export type RuleConditionField = "sender" | "recipient" | "subject" | "body" | "olderThanDays" | "hasAttachments" | "flagged";
 
 export interface RuleCondition {
   field: RuleConditionField;
@@ -53,6 +53,7 @@ export const ruleConditionFields: { value: RuleConditionField; label: string; pl
   { value: "body", label: "Body contains", placeholder: "unsubscribe" },
   { value: "olderThanDays", label: "Older than (days)", placeholder: "30" },
   { value: "hasAttachments", label: "Has attachments", placeholder: "" },
+  { value: "flagged", label: "Flagged or starred", placeholder: "" },
 ];
 
 export const ruleActions: { value: MailRule["action"]; label: string }[] = [
@@ -76,6 +77,7 @@ export interface Settings {
   duplicatesInMasterAccount: boolean;
   excludedFolders: string[];
   protectedSenders: string[];
+  protectFlaggedEmails: boolean;
   verificationCodeMaximumAgeDays: number;
   verificationPhrases: string[];
   gemini: GeminiSettings;
@@ -172,6 +174,7 @@ export function createDefaultSettings(): Settings {
     duplicatesInMasterAccount: true,
     excludedFolders: [...defaultExcludedFolders],
     protectedSenders: [],
+    protectFlaggedEmails: true,
     verificationCodeMaximumAgeDays: 7,
     verificationPhrases: [...defaultVerificationPhrases],
     gemini: {

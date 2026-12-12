@@ -117,3 +117,13 @@ TEST(RuleEngineTests, ParsesSenderNameRecipientsAndAttachments) {
   EXPECT_NE(email.recipients.find("v@example.com"), std::string::npos);
   EXPECT_TRUE(email.hasAttachments);
 }
+
+TEST(RuleEngineTests, FlaggedCondition) {
+  auto flagged = makeMessage("1", "master", "2026-11-01T10:00:00Z", "Keep", "Body");
+  flagged.isFlagged = true;
+  const auto plain = makeMessage("2", "master", "2026-11-01T10:00:00Z", "Plain", "Body");
+  const RuleEngine engine({}, now);
+  EXPECT_TRUE(engine.matches(makeRule("a", {{"flagged", "true"}}), flagged));
+  EXPECT_FALSE(engine.matches(makeRule("b", {{"flagged", "true"}}), plain));
+  EXPECT_TRUE(engine.matches(makeRule("c", {{"flagged", "false"}}), plain));
+}

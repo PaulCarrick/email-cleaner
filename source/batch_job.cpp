@@ -467,6 +467,13 @@ void BatchJob::run() {
       }
       setPhase("matching");
       log("Matching " + std::to_string(messages.size()) + " messages from " + windowLabel(scanned) + "…");
+      // Flagged email can be protected from duplicate and verification-code cleaning; rules see all.
+      std::vector<EmailMessage> cleanable;
+      for (const auto& message : messages) {
+        if (!(settings.protectFlaggedEmails && message.isFlagged)) {
+          cleanable.push_back(message);
+        }
+      }
       std::vector<CleanupAction> actions;
       {
         std::lock_guard lock(mutex);  // The ignore list changes when the user ticks Ignore.
@@ -474,8 +481,8 @@ void BatchJob::run() {
         actions = giveRulesPriority(
           ignoreList.removeIgnored(RuleEngine(settings.rules, currentTime).apply(messages), messages),
           ignoreList.removeIgnored(
-            MailboxCleaner::mergeActions(duplicateFinder.findDuplicates(messages),
-                                         verificationDetector.findOldVerificationCodes(messages, currentTime)),
+            MailboxCleaner::mergeActions(duplicateFinder.findDuplicates(cleanable),
+                                         verificationDetector.findOldVerificationCodes(cleanable, currentTime)),
             messages));
       }
       auto windowEntries = buildPreviewEntries(actions, messages, settings);

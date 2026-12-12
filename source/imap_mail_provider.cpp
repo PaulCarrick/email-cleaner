@@ -248,6 +248,8 @@ EmailMessage ImapMailProvider::toEmailMessage(const FetchedMessage& fetched, con
   message.serverMessageKey = fetched.serverMessageKey;
   message.isRead = std::any_of(fetched.flags.begin(), fetched.flags.end(),
                                [](const std::string& flag) { return toLowerCase(flag) == "\\seen"; });
+  message.isFlagged = std::any_of(fetched.flags.begin(), fetched.flags.end(),
+                                  [](const std::string& flag) { return toLowerCase(flag) == "\\flagged"; });
   return message;
 }
 
