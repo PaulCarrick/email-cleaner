@@ -1,6 +1,7 @@
 #include "email_cleaner/batch_job.hpp"
 
 #include <algorithm>
+#include <ctime>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -38,13 +39,21 @@ BatchJob::BatchJob(Settings settings, BatchMode mode, ProviderFactory providerFa
     runIdentifier(formatIsoTimestamp(currentTime)) {}
 
 void BatchJob::limitToPeriod(const std::string& period) {
+  // Periods follow the local calendar: "day" is today since midnight, "week" is today and the six
+  // days before it, and "month" starts on the same date last month.
+  const DateWindow today = windowContaining(currentTime, WindowSize::Day);
   periodName = period;
   if (period == "day") {
-    periodStart = currentTime - std::chrono::days(1);
+    periodStart = today.start;
   } else if (period == "week") {
-    periodStart = currentTime - std::chrono::days(7);
+    periodStart = windowContaining(today.start - std::chrono::days(6), WindowSize::Day).start;
   } else if (period == "month") {
-    periodStart = currentTime - std::chrono::days(30);
+    const std::time_t now = static_cast<std::time_t>(today.start.time_since_epoch().count());
+    std::tm local{};
+    localtime_r(&now, &local);
+    local.tm_mon -= 1;
+    local.tm_isdst = -1;
+    periodStart = std::chrono::sys_seconds{std::chrono::seconds{std::mktime(&local)}};
   } else {
     periodName = "all";
     periodStart.reset();
@@ -441,13 +450,19 @@ void BatchJob::run() {
       if (partial) {
         scanned.start = *periodStart;
       }
+      // Labels end today rather than at the end of the current week or month.
+      scanned.end = std::min(scanned.end, windowContaining(currentTime, WindowSize::Day).end);
       {
         std::lock_guard lock(mutex);
         currentWindow = scanned;
       }
-      const auto messages = scanWindow(scanned);
+      auto messages = scanWindow(scanned);
+      if (periodStart) {
+        // The server searches by whole days in its own time zone; keep exactly the chosen period.
+        std::erase_if(messages, [&](const EmailMessage& message) { return message.receivedTime < *periodStart; });
+      }
       setPhase("matching");
-      log("Matching " + std::to_string(messages.size()) + " messages from " + windowLabel(window) + "…");
+      log("Matching " + std::to_string(messages.size()) + " messages from " + windowLabel(scanned) + "…");
       std::vector<CleanupAction> actions;
       {
         std::lock_guard lock(mutex);  // The ignore list changes when the user ticks Ignore.
@@ -473,7 +488,7 @@ void BatchJob::run() {
           foundActions.push_back(std::move(action));
         }
         for (auto& previewEntry : windowEntries) {
-          Entry entry{previewEntry.kind, std::move(previewEntry.details), windowLabel(window), "found", {},
+          Entry entry{previewEntry.kind, std::move(previewEntry.details), windowLabel(scanned), "found", {},
                       std::move(previewEntry.messageKeys)};
           for (const std::size_t actionIndex : previewEntry.actionIndexes) {
             entry.actionIndexes.push_back(actionOffset + actionIndex);
@@ -492,7 +507,7 @@ void BatchJob::run() {
           processedRanges.add(window);
         }
       }
-      log(windowLabel(window) + ": " + summary);
+      log(windowLabel(scanned) + ": " + summary);
       window = windowBefore(window, windowSize);
     }
   } catch (const std::exception& runError) {

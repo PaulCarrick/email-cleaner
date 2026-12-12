@@ -179,8 +179,8 @@ export function CleanPage(props: { settings: Settings; hasUnsavedChanges: boolea
             <select className="input select" value={period} disabled={busy} onChange={(event) => choosePeriod(event.target.value as RunPeriod)}>
               <option value="all">All</option>
               <option value="month">The last month</option>
-              <option value="week">The last week</option>
-              <option value="day">The last day</option>
+              <option value="week">The last 7 days</option>
+              <option value="day">Today</option>
             </select>
           </label>
           <div className="hero-buttons">
@@ -250,7 +250,9 @@ export function CleanPage(props: { settings: Settings; hasUnsavedChanges: boolea
             </div>
           </div>
           {status.period && status.period !== "all" && (
-            <div className="muted">Limited to mail from the last {status.period}.</div>
+            <div className="muted">
+              Limited to {status.period === "day" ? "today's mail" : status.period === "week" ? "mail from the last 7 days" : "mail from the last month"}.
+            </div>
           )}
           {busy && status.progress && <ProgressPanel status={status} />}
           {status.state === "paused" && <div className="muted">Paused. The next run continues where this one stopped.</div>}

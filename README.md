@@ -73,7 +73,8 @@ them while the run continues.
 - **Ignore**, under each result in a preview, leaves that match out of Move and records it in
   `ignored-matches.json` (by account and Message-ID), so those emails are never treated as
   duplicates again and an ignored verification code is never moved. Unticking it undoes that.
-- **Check mail from** (on the Clean page) limits a Preview or Clean to the last month, week or day;
+- **Check mail from** (on the Clean page) limits a Preview or Clean to today (since midnight), the
+  last 7 days (today and the six days before) or the last month (since the same date last month);
   **All** goes back to the oldest mail. A week only partly covered by the limit is not recorded as
   cleaned, so a later full run still checks the rest of it.
 - **Pause** stops after the current period; the next run continues from there.
