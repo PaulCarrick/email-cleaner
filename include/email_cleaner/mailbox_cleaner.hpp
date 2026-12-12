@@ -9,6 +9,7 @@
 #include "email_cleaner/email_message.hpp"
 #include "email_cleaner/http_client.hpp"
 #include "email_cleaner/mail_provider.hpp"
+#include "email_cleaner/move_journal.hpp"
 #include "email_cleaner/settings.hpp"
 
 namespace email_cleaner {
@@ -31,6 +32,9 @@ public:
   // Moves logged messages back where they came from; an empty run identifier means every run.
   int restore(const std::string& runIdentifier);
 
+  // Moves the chosen logged messages back where they came from.
+  int restoreRecords(const std::vector<std::string>& recordIdentifiers);
+
   // Combines duplicate and verification-code actions so that each message appears once.
   static std::vector<CleanupAction> mergeActions(const std::vector<CleanupAction>& duplicateActions,
                                                  const std::vector<CleanupAction>& verificationActions);
@@ -47,6 +51,8 @@ private:
   ScanResult scan(const HttpClient& httpClient, const std::map<std::string, MailProvider*>& providersByAccount);
   int moveActions(const std::vector<CleanupAction>& actions,
                   const std::map<std::string, MailProvider*>& providersByAccount);
+
+  int restoreMoves(const std::vector<MoveRecord>& pending, MoveJournal& journal);
 
   const Settings& settings;
   std::ostream& output;

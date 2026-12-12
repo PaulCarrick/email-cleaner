@@ -28,6 +28,8 @@ void printUsage() {
                "  email-cleaner serve [--settings PATH]\n"
                "  email-cleaner restore [--run RUN_IDENTIFIER] [--settings PATH]\n"
                "  email-cleaner list-runs [--settings PATH]\n"
+               "  email-cleaner list-moves [--settings PATH]\n"
+               "  email-cleaner restore --selected [--settings PATH]   (record identifiers on standard input)\n"
                "  email-cleaner check-settings [--settings PATH]\n"
                "  email-cleaner test-connection --account NAME [--settings PATH]\n"
                "  email-cleaner set-secret (--account NAME | --gemini | --google-client-secret) [--settings PATH]\n"
@@ -57,9 +59,10 @@ struct CommandLine {
   bool gemini = false;
   bool googleClientSecret = false;
   bool fromPreview = false;
+  bool selected = false;
 };
 
-const std::vector<std::string> knownCommands = {"clean", "preview", "serve",          "restore",         "list-runs",  "check-settings",
+const std::vector<std::string> knownCommands = {"clean", "preview", "serve", "list-moves",          "restore",         "list-runs",  "check-settings",
                                                 "test-connection", "set-secret",     "secret-status"};
 
 bool parseCommandLine(int argumentCount, char* argumentValues[], CommandLine& commandLine) {
@@ -74,6 +77,8 @@ bool parseCommandLine(int argumentCount, char* argumentValues[], CommandLine& co
       commandLine.runIdentifier = argumentValues[++argumentIndex];
     } else if (argument == "--account" && hasValue) {
       commandLine.accountName = argumentValues[++argumentIndex];
+    } else if (argument == "--selected") {
+      commandLine.selected = true;
     } else if (argument == "--from-preview") {
       commandLine.fromPreview = true;
     } else if (argument == "--gemini") {
@@ -152,6 +157,32 @@ int printSecretStatus(const Settings& settings) {
   return 0;
 }
 
+// Moved messages that have not been moved back, newest first, for the app's Move back page.
+int printMoves(const Settings& settings) {
+  nlohmann::json moves = nlohmann::json::array();
+  auto pending = email_cleaner::MoveJournal(settings.moveLogPath).pendingMoves({});
+  std::reverse(pending.begin(), pending.end());
+  for (const auto& record : pending) {
+    std::string sourceAddress = record.sourceAccount;
+    for (const auto& account : settings.accounts) {
+      if (account.name == record.sourceAccount) {
+        sourceAddress = account.emailAddress;
+      }
+    }
+    moves.push_back({{"recordIdentifier", record.recordIdentifier},
+                     {"runIdentifier", record.runIdentifier},
+                     {"movedAt", record.movedAt},
+                     {"reason", record.reason},
+                     {"subject", record.subject},
+                     {"sender", record.senderAddress},
+                     {"received", record.receivedAt},
+                     {"sourceAccount", sourceAddress},
+                     {"sourceFolder", record.sourceFolderPath}});
+  }
+  std::cout << moves.dump() << "\n";
+  return 0;
+}
+
 int printRuns(const Settings& settings) {
   nlohmann::json runs = nlohmann::json::array();
   for (const auto& run : email_cleaner::MoveJournal(settings.moveLogPath).summarizeRuns()) {
@@ -203,7 +234,22 @@ int main(int argumentCount, char* argumentValues[]) {
     if (commandLine.command == "list-runs") {
       return printRuns(settings);
     }
+    if (commandLine.command == "list-moves") {
+      return printMoves(settings);
+    }
     email_cleaner::MailboxCleaner cleaner(settings, std::cout);
+    if (commandLine.command == "restore" && commandLine.selected) {
+      std::vector<std::string> recordIdentifiers;
+      for (std::string line; std::getline(std::cin, line);) {
+        if (!line.empty() && line.back() == '\r') {
+          line.pop_back();
+        }
+        if (!line.empty()) {
+          recordIdentifiers.push_back(line);
+        }
+      }
+      return cleaner.restoreRecords(recordIdentifiers);
+    }
     if (commandLine.command == "restore") {
       return cleaner.restore(commandLine.runIdentifier);
     }

@@ -71,6 +71,17 @@ saved next to the move log, and `email-cleaner clean --from-preview` moves exact
 without scanning again. In the settings app, the Clean page has a **Preview** button and a
 **Move** button under the results.
 
+## Moving emails back
+
+The settings app's **Move back** page lists every moved email that is still in Duplicates (newest
+first, searchable), with a checkbox for each and **Select all** at the top. **Move back** puts the
+chosen ones back in the account and folder they came from. From the command line:
+
+```bash
+./build/email-cleaner list-moves                      # JSON list with record identifiers
+printf '%s\n' RECORD_ID ... | ./build/email-cleaner restore --selected
+```
+
 ## Undoing a run
 
 Each run prints a run identifier. To put that run's messages back where they came from:

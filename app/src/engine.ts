@@ -152,6 +152,28 @@ export async function startOver(): Promise<void> {
   await serviceRequest({ command: "startOver" }, true);
 }
 
+export interface MovedEmail {
+  recordIdentifier: string;
+  runIdentifier: string;
+  movedAt: string;
+  reason: string;
+  subject: string;
+  sender: string;
+  received: string;
+  sourceAccount: string;
+  sourceFolder: string;
+}
+
+// Emails in the Duplicates folder that can be moved back, newest first.
+export async function fetchMovedEmails(): Promise<MovedEmail[]> {
+  return parseJsonOutput(await runEngine(["list-moves"]), []);
+}
+
+// Moves the chosen emails back where they came from, reporting progress lines on the stream.
+export async function moveBack(recordIdentifiers: string[], streamIdentifier: string): Promise<EngineResult> {
+  return runEngine(["restore", "--selected"], recordIdentifiers.join("\n"), streamIdentifier);
+}
+
 export interface SecretStatus {
   gemini: boolean;
   // How many saved passwords and sign-ins were just moved out of the macOS Keychain (once).
@@ -480,6 +502,20 @@ async function previewEngine(engineArguments: string[], streamIdentifier?: strin
         moveCount: 3,
       };
       return ok(JSON.stringify(preview) + "\n");
+    }
+    case "list-moves": {
+      const moved: MovedEmail[] = Array.from({ length: 57 }, (_, index) => ({
+        recordIdentifier: `2026-12-11T18:00:00Z-${index + 1}`,
+        runIdentifier: "2026-12-11T18:00:00Z",
+        movedAt: "2026-12-11T18:05:00Z",
+        reason: index % 9 === 8 ? "old verification code" : "duplicate",
+        subject: index % 9 === 8 ? `Your verification code is ${300000 + index}` : `Weekly deals #${index + 1}`,
+        sender: index % 9 === 8 ? "no-reply@accounts.example" : "news@shop.example",
+        received: "2026-11-20T14:03:00Z",
+        sourceAccount: index % 2 ? "paul@freestudy.bible" : "paul.j.carrick@gmail.com",
+        sourceFolder: index % 3 ? "INBOX" : "Offers",
+      }));
+      return ok(JSON.stringify(moved) + "\n");
     }
     case "restore":
       await delay(400);

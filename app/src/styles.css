@@ -513,3 +513,16 @@ code { font-family: var(--mono); }
 .ignore-row { display: flex; align-items: center; gap: 8px; padding: 2px 6px 6px; font-size: 13px; color: var(--text-h); cursor: pointer; }
 .ignore-row input { accent-color: var(--accent); width: 16px; height: 16px; }
 .run-stats { grid-template-columns: repeat(6, 1fr); }
+
+/* Move back */
+.move-back { gap: 12px; }
+.move-back-toolbar { display: flex; align-items: center; gap: 12px; }
+.move-back-toolbar .search { flex: 1; }
+.select-all { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--text-h); white-space: nowrap; cursor: pointer; }
+.select-all input, .moved-item input { accent-color: var(--accent); width: 16px; height: 16px; }
+.moved-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.moved-item label { display: flex; align-items: center; gap: 12px; padding: 10px 8px; border-top: 1px solid var(--border); cursor: pointer; }
+.moved-item:first-child label { border-top: 0; }
+.moved-item.selected label { background: var(--accent-bg); border-radius: var(--radius-small); }
+.moved-text { display: grid; flex: 1; min-width: 0; }
+.moved-subject { color: var(--text-h); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

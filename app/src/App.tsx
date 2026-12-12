@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { AccountsPage } from "./components/AccountsPage";
 import { CleanPage } from "./components/CleanPage";
+import { MoveBackPage } from "./components/MoveBackPage";
 import { RulesPage } from "./components/RulesPage";
 import { SmartMatchingPage } from "./components/SmartMatchingPage";
 import { Icon } from "./components/ui";
@@ -24,13 +25,14 @@ import {
   type Settings,
 } from "./settings";
 
-type PageName = "accounts" | "rules" | "smart" | "clean";
+type PageName = "accounts" | "rules" | "smart" | "clean" | "moveBack";
 
 const pages: { name: PageName; label: string; icon: string }[] = [
   { name: "accounts", label: "Accounts", icon: "accounts" },
   { name: "rules", label: "Cleaning rules", icon: "rules" },
   { name: "smart", label: "Smart matching", icon: "sparkle" },
   { name: "clean", label: "Clean", icon: "play" },
+  { name: "moveBack", label: "Move back", icon: "undo" },
 ];
 
 export default function App() {
@@ -191,6 +193,7 @@ export default function App() {
             onKeyChange={setPendingGeminiKey}
           />
         )}
+        {page === "moveBack" && <MoveBackPage />}
         {page === "clean" && <CleanPage settings={settings} hasUnsavedChanges={hasUnsavedChanges} hasProblems={problems.length > 0} />}
 
         {(hasUnsavedChanges || saveError || savedMessage) && (

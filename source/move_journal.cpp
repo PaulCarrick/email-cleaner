@@ -22,6 +22,8 @@ nlohmann::json toJson(const MoveRecord& record) {
     {"reason", record.reason},
     {"internetMessageIdentifier", record.internetMessageIdentifier},
     {"subject", record.subject},
+    {"senderAddress", record.senderAddress},
+    {"receivedAt", record.receivedAt},
     {"sourceAccount", record.sourceAccount},
     {"sourceFolderIdentifier", record.sourceFolderIdentifier},
     {"sourceFolderPath", record.sourceFolderPath},
@@ -43,6 +45,8 @@ MoveRecord fromJson(const nlohmann::json& document) {
   record.reason = text("reason");
   record.internetMessageIdentifier = text("internetMessageIdentifier");
   record.subject = text("subject");
+  record.senderAddress = text("senderAddress");
+  record.receivedAt = text("receivedAt");
   record.sourceAccount = text("sourceAccount");
   record.sourceFolderIdentifier = text("sourceFolderIdentifier");
   record.sourceFolderPath = text("sourceFolderPath");

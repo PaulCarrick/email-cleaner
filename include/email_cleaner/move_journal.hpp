@@ -16,6 +16,8 @@ struct MoveRecord {
   std::string reason;
   std::string internetMessageIdentifier;
   std::string subject;
+  std::string senderAddress;
+  std::string receivedAt;
   std::string sourceAccount;
   std::string sourceFolderIdentifier;
   std::string sourceFolderPath;

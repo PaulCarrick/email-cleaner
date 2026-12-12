@@ -21,6 +21,8 @@ TEST(MoveJournalTests, ReturnsUnrestoredMovesForRun) {
   first.recordIdentifier = "run1-1";
   first.runIdentifier = "run1";
   first.sourceFolderPath = "INBOX";
+  first.senderAddress = "news@example.com";
+  first.receivedAt = "2026-01-01T10:00:00Z";
   email_cleaner::MoveRecord second = first;
   second.recordIdentifier = "run1-2";
   email_cleaner::MoveRecord third = first;
@@ -35,6 +37,8 @@ TEST(MoveJournalTests, ReturnsUnrestoredMovesForRun) {
   ASSERT_EQ(runOne.size(), 1u);
   EXPECT_EQ(runOne.front().recordIdentifier, "run1-2");
   EXPECT_EQ(runOne.front().sourceFolderPath, "INBOX");
+  EXPECT_EQ(runOne.front().senderAddress, "news@example.com");
+  EXPECT_EQ(runOne.front().receivedAt, "2026-01-01T10:00:00Z");
   EXPECT_EQ(journal.pendingMoves("").size(), 2u);
   std::filesystem::remove(path);
 }

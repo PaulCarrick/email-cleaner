@@ -47,6 +47,8 @@ void MessageMover::moveToDuplicates(const CleanupAction& action) {
   record.reason = describeCleanupReason(action.reason);
   record.internetMessageIdentifier = message.internetMessageIdentifier;
   record.subject = message.subject;
+  record.senderAddress = message.senderAddress;
+  record.receivedAt = formatIsoTimestamp(message.receivedTime);
   record.sourceAccount = message.accountName;
   record.sourceFolderIdentifier = message.folderIdentifier;
   record.sourceFolderPath = message.folderPath;

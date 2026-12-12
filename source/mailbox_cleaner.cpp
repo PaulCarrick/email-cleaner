@@ -180,9 +180,24 @@ int MailboxCleaner::cleanFromPreview() {
 
 int MailboxCleaner::restore(const std::string& runIdentifier) {
   MoveJournal journal(settings.moveLogPath);
-  const auto pending = journal.pendingMoves(runIdentifier);
+  return restoreMoves(journal.pendingMoves(runIdentifier), journal);
+}
+
+int MailboxCleaner::restoreRecords(const std::vector<std::string>& recordIdentifiers) {
+  MoveJournal journal(settings.moveLogPath);
+  const std::set<std::string> chosen(recordIdentifiers.begin(), recordIdentifiers.end());
+  std::vector<MoveRecord> pending;
+  for (auto& record : journal.pendingMoves({})) {
+    if (chosen.count(record.recordIdentifier) != 0) {
+      pending.push_back(std::move(record));
+    }
+  }
+  return restoreMoves(pending, journal);
+}
+
+int MailboxCleaner::restoreMoves(const std::vector<MoveRecord>& pending, MoveJournal& journal) {
   if (pending.empty()) {
-    output << "Nothing to restore.\n";
+    output << "Nothing to move back.\n";
     return 0;
   }
 
@@ -202,6 +217,9 @@ int MailboxCleaner::restore(const std::string& runIdentifier) {
       ++failedCount;
       output << "SKIPPED  " << record.sourceAccount << " | " << record.sourceFolderPath << " | " << record.subject
              << ": " << error.what() << "\n";
+    }
+    if ((restoredCount + failedCount) % 10 == 0) {
+      output << "Moved back " << restoredCount << " of " << pending.size() << " so far\n" << std::flush;
     }
   }
   output << "\nRestored " << restoredCount << " messages";
