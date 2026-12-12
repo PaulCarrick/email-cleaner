@@ -189,7 +189,7 @@ the vcpkg folder, and run `scripts\build-app.ps1` in PowerShell. The installers 
 
 The same **Build** workflow builds the Linux app for x86_64 (most PCs) and ARM (aarch64, such as
 an Ubuntu ARM virtual machine on an Apple Silicon Mac), then installs and starts each package on
-Debian 12, Ubuntu 22.04 and 24.04 and Fedora 41 before the run passes. `email-cleaner-linux-x86_64` and
+Debian 12 and 13, Ubuntu 22.04 and 24.04 and Fedora 41 before the run passes. `email-cleaner-linux-x86_64` and
 `email-cleaner-linux-aarch64` each hold:
 
 - `email-cleaner_amd64.deb` or `email-cleaner_arm64.deb`, for Debian, Ubuntu and their relatives

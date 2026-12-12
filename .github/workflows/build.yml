@@ -282,12 +282,14 @@ jobs:
       matrix:
         include:
           - { processor: x86_64, image: "debian:12", kind: deb, file: email-cleaner_amd64.deb }
+          - { processor: x86_64, image: "debian:13", kind: deb, file: email-cleaner_amd64.deb }
           - { processor: x86_64, image: "ubuntu:22.04", kind: deb, file: email-cleaner_amd64.deb }
           - { processor: x86_64, image: "ubuntu:24.04", kind: deb, file: email-cleaner_amd64.deb }
           - { processor: x86_64, image: "fedora:41", kind: rpm, file: email-cleaner.x86_64.rpm }
           - { processor: x86_64, image: "ubuntu:24.04", kind: AppImage, file: Email-Cleaner-x86_64.AppImage }
           - { processor: aarch64, image: "ubuntu:24.04", kind: deb, file: email-cleaner_arm64.deb }
           - { processor: aarch64, image: "debian:12", kind: deb, file: email-cleaner_arm64.deb }
+          - { processor: aarch64, image: "debian:13", kind: deb, file: email-cleaner_arm64.deb }
           - { processor: aarch64, image: "fedora:41", kind: rpm, file: email-cleaner.aarch64.rpm }
           - { processor: aarch64, image: "ubuntu:24.04", kind: AppImage, file: Email-Cleaner-aarch64.AppImage }
     runs-on: ${{ matrix.processor == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
