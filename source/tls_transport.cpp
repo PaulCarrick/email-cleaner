@@ -53,6 +53,14 @@ void loadWindowsTrustedCertificates(SSL_CTX* context) {
 }
 #endif
 
+std::string describeLookupError(int lookupResult) {
+#ifdef _WIN32
+  return gai_strerrorA(lookupResult);  // gai_strerror is the wide-character form when UNICODE is set.
+#else
+  return gai_strerror(lookupResult);
+#endif
+}
+
 }  // namespace
 
 TlsTransport::TlsTransport() {
@@ -86,7 +94,7 @@ void TlsTransport::open(const std::string& host, int port) {
   addrinfo* addresses = nullptr;
   const int lookupResult = getaddrinfo(host.c_str(), std::to_string(port).c_str(), &hints, &addresses);
   if (lookupResult != 0) {
-    throw ConnectionLostError("Cannot resolve " + host + ": " + gai_strerror(lookupResult));
+    throw ConnectionLostError("Cannot resolve " + host + ": " + describeLookupError(lookupResult));
   }
   for (addrinfo* address = addresses; address != nullptr; address = address->ai_next) {
     socketDescriptor = openSocket(address->ai_family, address->ai_socktype, address->ai_protocol);
