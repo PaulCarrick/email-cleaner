@@ -9,8 +9,9 @@ anything, and every move is logged so it can be undone.
 
 1. Connects to every account in the settings file. Accounts are reached through **providers**,
    one per vendor or platform: `outlook` (Outlook.com and Microsoft 365 over IMAP with Microsoft
-   sign-in), which is what Outlook for Mac shows, and `imap` (any IMAP server, including Gmail and
-   iCloud, with a password saved on your Mac).
+   sign-in), which is what Outlook for Mac shows, `gmail` (Gmail and Google Workspace with Sign in
+   with Google), and `imap` (any other IMAP server, such as iCloud, with a password saved in the
+   secrets file).
    Gmail's All Mail, Starred and Important views are never scanned, and a message with several
    Gmail labels counts once. Other vendors and platforms are added as new providers without changing the rest of the program
    (see `include/email_cleaner/mail_provider.hpp` and `source/provider_factory.cpp`).
@@ -212,13 +213,12 @@ reuse the sign-in.
 
 ### Gmail
 
-Gmail accounts have two sign-in methods:
-
-- **Sign in with Google** (the default when the build has a Google client): the user clicks
-  **Sign in and test**, picks their account on Google's page in the browser and allows access.
-  Nothing has to be set up in Google by the user. The refresh token is saved in the secrets file.
-- **App password**: for builds without a Google client, or if the user prefers it. Google only offers
-  app passwords with 2-Step Verification turned on: https://myaccount.google.com/apppasswords
+Gmail accounts always use **Sign in with Google**: the user clicks **Sign in and test**, picks
+their account on Google's page in the browser and allows access. Nothing has to be set up in
+Google by the user. The refresh token is saved in the secrets file. App passwords are not
+offered: the app moves Gmail accounts set up with one by older versions to Sign in with Google,
+and the engine refuses an `imap` account on `imap.gmail.com`. Every build has the Google client
+built in (CI fails without it).
 
 ### Building in the Google client (developer, once)
 

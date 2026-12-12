@@ -197,6 +197,9 @@ Settings parseSettings(const std::string& jsonText) {
       requireCondition(account.providerSettings.is_object() &&
                          !account.providerSettings.value("host", std::string()).empty(),
                        "account \"" + account.name + "\" uses provider imap and needs providerSettings.host");
+      requireCondition(account.providerSettings.value("host", std::string()) != "imap.gmail.com",
+                       "account \"" + account.name +
+                         "\" is a Gmail account; Gmail uses Sign in with Google (provider gmail), not an app password");
       requireCondition(!account.providerSettings.contains("password"),
                        "account \"" + account.name +
                          "\" has a password in the settings file; store it in the Keychain instead");

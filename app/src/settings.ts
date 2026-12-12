@@ -122,11 +122,6 @@ export const accountTypes: Record<AccountType, AccountTypeDescription> = {
     signInName: "Google",
     defaultHost: "imap.gmail.com",
     usesPassword: false,
-    passwordHelp: {
-      text: "Gmail needs an app password, not your normal password. App passwords need 2-Step Verification turned on in your Google account.",
-      url: "https://myaccount.google.com/apppasswords",
-      linkText: "Create an app password",
-    },
   },
   icloud: {
     label: "iCloud",
@@ -218,10 +213,13 @@ export function normalizeSettings(raw: Partial<Settings>, migrate = true): Setti
     if (!account.accountType || account.accountType === "imap") {
       account.accountType = guessAccountType(account);
     }
-    // Gmail always signs in with the full address, by Google sign-in or an app password.
-    if (migrate && account.accountType === "gmail" && account.providerSettings?.userName) {
-      const { userName: _userName, ...rest } = account.providerSettings;
-      account.providerSettings = rest;
+    // Gmail always uses Sign in with Google with the full address; app passwords are not offered.
+    if (migrate && account.accountType === "gmail") {
+      account.provider = "gmail";
+      if (account.providerSettings?.userName) {
+        const { userName: _userName, ...rest } = account.providerSettings;
+        account.providerSettings = rest;
+      }
     }
   }
   return settings;
@@ -305,6 +303,9 @@ export function findSettingsProblems(settings: Settings, googleSignInAvailable =
     problems.push("Outlook accounts need the Microsoft application ID (Accounts, Microsoft sign-in).");
   }
 
+  if (settings.accounts.some((account) => account.provider === "imap" && account.providerSettings?.host?.trim().toLowerCase() === "imap.gmail.com")) {
+    problems.push("Gmail accounts use Sign in with Google. Choose Gmail as the account type.");
+  }
   if (!googleSignInAvailable && settings.accounts.some((account) => account.provider === "gmail")) {
     problems.push("This copy of Email Cleaner was built without Sign in with Google. Install the latest Email Cleaner to sign in to Gmail.");
   }

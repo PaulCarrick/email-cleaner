@@ -173,7 +173,7 @@ std::string GoogleAuthenticator::clientIdentifier() const {
     return googleSettings.applicationClientIdentifier;
   }
   if (*builtInGoogleClientIdentifier == '\0') {
-    throw std::runtime_error("This copy of Email Cleaner was built without Google sign-in. Use an app password for " +
+    throw std::runtime_error("This copy of Email Cleaner was built without Sign in with Google, so it can't sign in to " +
                              account.emailAddress + ".");
   }
   return builtInGoogleClientIdentifier;
