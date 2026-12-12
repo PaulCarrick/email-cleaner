@@ -61,7 +61,7 @@ TEST(BatchJobTests, CleanMovesWindowByWindowAndRecordsFinishedWindows) {
   EXPECT_EQ(status["duplicateGroups"], 2);
   EXPECT_EQ(status["verificationCodes"], 1);
   EXPECT_EQ(status["movedCount"], 3);
-  EXPECT_EQ(fixture.master->countIn("Duplicates"), 3u);  // Two duplicate copies and the code, copied from "other".
+  EXPECT_EQ(fixture.master->countIn("Cleanup"), 3u);  // Two duplicate copies and the code, copied from "other".
 
   // Finished past windows are remembered; the window holding today is not.
   email_cleaner::ProcessedRanges ranges(fixture.directory / "processed-ranges.json");
@@ -80,7 +80,7 @@ TEST(BatchJobTests, PreviewMovesNothingUntilAsked) {
   auto job = fixture.makeJob(email_cleaner::BatchMode::Preview);
   job.run();
   EXPECT_EQ(job.status()["waitingToMove"], 3);
-  EXPECT_EQ(fixture.master->countIn("Duplicates"), 0u);
+  EXPECT_EQ(fixture.master->countIn("Cleanup"), 0u);
   EXPECT_FALSE(email_cleaner::ProcessedRanges(fixture.directory / "processed-ranges.json").covers(
     email_cleaner::windowBefore(email_cleaner::windowContaining(thursdayNoon, email_cleaner::WindowSize::Week),
                                 email_cleaner::WindowSize::Week)));
@@ -88,7 +88,7 @@ TEST(BatchJobTests, PreviewMovesNothingUntilAsked) {
   job.moveFound();
   EXPECT_EQ(job.status()["movedCount"], 3);
   EXPECT_EQ(job.status()["waitingToMove"], 0);
-  EXPECT_EQ(fixture.master->countIn("Duplicates"), 3u);
+  EXPECT_EQ(fixture.master->countIn("Cleanup"), 3u);
 }
 
 TEST(BatchJobTests, LaterRunsSkipProcessedWindows) {
@@ -192,7 +192,7 @@ TEST(BatchJobTests, ProtectedSendersAreNeverCleaned) {
   auto job = fixture.makeJob(email_cleaner::BatchMode::Clean);
   job.run();
   EXPECT_EQ(job.status()["entryCount"], 0);
-  EXPECT_EQ(fixture.master->countIn("Duplicates"), 0u);
+  EXPECT_EQ(fixture.master->countIn("Cleanup"), 0u);
 }
 
 TEST(BatchJobTests, DuplicatesGoToAnExistingNestedFolder) {
@@ -202,7 +202,7 @@ TEST(BatchJobTests, DuplicatesGoToAnExistingNestedFolder) {
   auto job = fixture.makeJob(email_cleaner::BatchMode::Clean);
   job.run();
   EXPECT_EQ(fixture.master->countIn("Cleanup.Duplicates"), 3u);
-  EXPECT_EQ(fixture.master->countIn("Duplicates"), 0u);
+  EXPECT_EQ(fixture.master->countIn("Cleanup"), 0u);
 }
 
 TEST(BatchJobTests, FlaggedEmailIsNotMovedAsADuplicateUnlessAllowed) {

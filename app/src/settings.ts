@@ -170,7 +170,7 @@ export function createDefaultSettings(): Settings {
   return {
     masterAccount: "",
     accounts: [],
-    duplicatesFolderName: "Duplicates",
+    duplicatesFolderName: "Cleanup",
     duplicatesInMasterAccount: true,
     excludedFolders: [...defaultExcludedFolders],
     protectedSenders: [],

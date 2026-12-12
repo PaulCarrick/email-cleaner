@@ -32,10 +32,10 @@ TEST(SettingsTests, ParsesValidSettingsAndAppliesDefaults) {
   EXPECT_EQ(settings.accounts.size(), 2u);
   EXPECT_EQ(settings.accounts.front().provider, "outlook");
   EXPECT_EQ(settings.verificationCodeMaximumAgeDays, 14);
-  EXPECT_EQ(settings.duplicatesFolderName, "Duplicates");
+  EXPECT_EQ(settings.duplicatesFolderName, "Cleanup");
   EXPECT_TRUE(settings.gemini.enabled);
   EXPECT_EQ(settings.gemini.model, "some-model");
-  EXPECT_TRUE(contains(settings.excludedFolders, "Duplicates"));
+  EXPECT_TRUE(contains(settings.excludedFolders, "Cleanup"));
   EXPECT_TRUE(contains(settings.excludedFolders, "\\Junk"));
   EXPECT_FALSE(settings.verificationPhrases.empty());
 }

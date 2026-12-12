@@ -69,7 +69,7 @@ struct MailRule {
 struct Settings {
   std::string masterAccount;
   std::vector<AccountSettings> accounts;
-  std::string duplicatesFolderName = "Duplicates";
+  std::string duplicatesFolderName = "Cleanup";
   // True: everything goes to the duplicates folder in the master account. False: each account
   // moves its own duplicates to the duplicates folder in that same account.
   bool duplicatesInMasterAccount = true;
