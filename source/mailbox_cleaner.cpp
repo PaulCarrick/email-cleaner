@@ -130,7 +130,8 @@ int MailboxCleaner::moveActions(const std::vector<CleanupAction>& actions,
   const std::string runIdentifier =
     formatIsoTimestamp(std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()));
   MoveJournal journal(settings.moveLogPath);
-  MessageMover mover(providersByAccount, settings.masterAccount, settings.duplicatesFolderName, journal, runIdentifier);
+  MessageMover mover(providersByAccount, settings.masterAccount, settings.duplicatesFolderName, journal, runIdentifier,
+                     settings.duplicatesInMasterAccount);
 
   std::size_t movedCount = 0;
   std::size_t failedCount = 0;
@@ -213,7 +214,8 @@ int MailboxCleaner::restoreMoves(const std::vector<MoveRecord>& pending, MoveJou
 
   HttpClient httpClient;
   auto providers = connectProviders(httpClient, settings, output);
-  MessageMover mover(providers.byAccount, settings.masterAccount, settings.duplicatesFolderName, journal, {});
+  MessageMover mover(providers.byAccount, settings.masterAccount, settings.duplicatesFolderName, journal, {},
+                     settings.duplicatesInMasterAccount);
 
   std::size_t restoredCount = 0;
   std::size_t failedCount = 0;

@@ -69,6 +69,9 @@ struct Settings {
   std::string masterAccount;
   std::vector<AccountSettings> accounts;
   std::string duplicatesFolderName = "Duplicates";
+  // True: everything goes to the duplicates folder in the master account. False: each account
+  // moves its own duplicates to the duplicates folder in that same account.
+  bool duplicatesInMasterAccount = true;
   std::vector<std::string> excludedFolders;
   // Senders whose email is never cleaned: an address (news@shop.com) or a domain (shop.com or
   // @shop.com, which also covers its subdomains).

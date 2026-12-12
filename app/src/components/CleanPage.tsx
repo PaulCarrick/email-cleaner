@@ -168,7 +168,7 @@ export function CleanPage(props: { settings: Settings; hasUnsavedChanges: boolea
           </div>
           <div className="hero-detail">
             Moved mail goes to <strong>{settings.duplicatesFolderName}</strong> in{" "}
-            <strong>{master?.emailAddress || "the master account"}</strong>. Verification codes older than{" "}
+            <strong>{settings.duplicatesInMasterAccount ? master?.emailAddress || "the master account" : "each account"}</strong>. Verification codes older than{" "}
             <strong>{settings.verificationCodeMaximumAgeDays} days</strong> are included.
             {settings.gemini.enabled ? " Smart matching is on." : " Smart matching is off."}
           </div>
