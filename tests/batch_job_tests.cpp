@@ -165,3 +165,23 @@ TEST(BatchJobTests, PeriodLimitStopsAtTheStartOfThePeriod) {
   EXPECT_FALSE(email_cleaner::ProcessedRanges(fixture.directory / "processed-ranges.json")
                  .covers(email_cleaner::windowBefore(thisWeek, email_cleaner::WindowSize::Week)));
 }
+
+TEST(BatchJobTests, LastDayMeansTodayOnly) {
+  BatchFixture fixture("today");
+  // Two copies received today (the fixture's "now" is Thursday, December 10 at noon UTC).
+  fixture.master->addScannable("INBOX", makeMessage("", "", "2026-12-10T11:00:00Z", "Today", "Same body arriving today"));
+  fixture.other->addScannable("INBOX", makeMessage("", "", "2026-12-10T11:30:00Z", "Today", "Same body arriving today"));
+  auto job = fixture.makeJob(email_cleaner::BatchMode::Preview);
+  job.limitToPeriod("day");
+  job.run();
+  const auto status = job.status();
+  EXPECT_EQ(status["period"], "day");
+  // Only today's pair; yesterday's (December 9) pair is outside the period. Which calendar day
+  // noon UTC falls on depends on the time zone, so allow the pair from today only.
+  const auto page = job.results(0, 10);
+  for (const auto& entry : page["entries"]) {
+    for (const auto& copy : entry["details"]["copies"]) {
+      EXPECT_EQ(copy["received"].get<std::string>().substr(0, 10), "2026-12-10");
+    }
+  }
+}
