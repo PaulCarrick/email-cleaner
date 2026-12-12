@@ -8,6 +8,7 @@
 #include "email_cleaner/duplicate_finder.hpp"
 #include "email_cleaner/gemini_content_judge.hpp"
 #include "email_cleaner/mailbox_cleaner.hpp"
+#include "email_cleaner/rule_engine.hpp"
 #include "email_cleaner/time_utilities.hpp"
 #include "email_cleaner/verification_code_detector.hpp"
 
@@ -421,10 +422,13 @@ void BatchJob::run() {
       std::vector<CleanupAction> actions;
       {
         std::lock_guard lock(mutex);  // The ignore list changes when the user ticks Ignore.
-        actions = ignoreList.removeIgnored(
-          MailboxCleaner::mergeActions(duplicateFinder.findDuplicates(messages),
-                                       verificationDetector.findOldVerificationCodes(messages, currentTime)),
-          messages);
+        // Rules are checked in the same pass; an email a rule acts on is not also moved as a duplicate.
+        actions = giveRulesPriority(
+          ignoreList.removeIgnored(RuleEngine(settings.rules, currentTime).apply(messages), messages),
+          ignoreList.removeIgnored(
+            MailboxCleaner::mergeActions(duplicateFinder.findDuplicates(messages),
+                                         verificationDetector.findOldVerificationCodes(messages, currentTime)),
+            messages));
       }
       auto windowEntries = buildPreviewEntries(actions, messages, settings);
 
@@ -475,11 +479,12 @@ nlohmann::json BatchJob::status() const {
   std::lock_guard lock(mutex);
   std::size_t duplicateGroups = 0;
   std::size_t verificationCodes = 0;
+  std::size_t ruleMatches = 0;
   std::size_t waitingToMove = 0;
   std::size_t ignoredCount = 0;
   for (const auto& entry : entries) {
     ignoredCount += entry.status == "ignored" ? 1 : 0;
-    (entry.kind == "duplicate" ? duplicateGroups : verificationCodes)++;
+    (entry.kind == "duplicate" ? duplicateGroups : entry.kind == "rule" ? ruleMatches : verificationCodes)++;
     if (entry.status == "found") {
       waitingToMove += entry.actionIndexes.size();
     }
@@ -503,6 +508,7 @@ nlohmann::json BatchJob::status() const {
     {"entryCount", entries.size()},
     {"duplicateGroups", duplicateGroups},
     {"verificationCodes", verificationCodes},
+    {"ruleMatches", ruleMatches},
     {"waitingToMove", waitingToMove},
     {"ignoredCount", ignoredCount},
     {"movedCount", movedCount},

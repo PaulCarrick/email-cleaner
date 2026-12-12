@@ -43,6 +43,28 @@ struct GoogleSettings {
 inline constexpr const char* googleClientSecretKeychainService = "email-cleaner-google-client";
 inline constexpr const char* googleClientSecretKeychainAccount = "client-secret";
 
+// One condition of a rule. Text fields ("sender" matches the address or name, "recipient",
+// "subject", "body") match when they contain any of the comma-separated values, ignoring case.
+// "olderThanDays" matches emails received more than that many days ago. "hasAttachments" matches
+// emails with ("true") or without ("false") attachments.
+struct RuleCondition {
+  std::string field;
+  std::string value;
+};
+
+// An Outlook-style rule: when all its conditions match, its action is applied.
+struct MailRule {
+  std::string name;
+  bool enabled = true;
+  // Account names the rule applies to; empty means every account.
+  std::vector<std::string> accounts;
+  std::vector<RuleCondition> conditions;
+  std::string action = "move";  // "move", "delete", "archive" or "junk"
+  std::string folder;           // For "move": the destination folder path in the same account.
+  // When this rule matches, later rules are not checked for that email.
+  bool stopProcessing = true;
+};
+
 struct Settings {
   std::string masterAccount;
   std::vector<AccountSettings> accounts;
@@ -61,6 +83,8 @@ struct Settings {
   // Bodies that are not identical count as duplicates when at least this percentage of them
   // matches, by word-by-word comparison or by Gemini's score.
   int matchThreshold = 90;
+  // Rules, checked top to bottom in the same pass as duplicates.
+  std::vector<MailRule> rules;
 
   const AccountSettings& findAccount(const std::string& accountName) const;
 };

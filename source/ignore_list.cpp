@@ -37,10 +37,15 @@ IgnoreList::IgnoreList(std::filesystem::path filePath) : filePath(std::move(file
   for (const auto& key : document.value("verificationCodes", nlohmann::json::array())) {
     ignoredCodes.insert(key.get<std::string>());
   }
+  for (const auto& key : document.value("ruleMatches", nlohmann::json::array())) {
+    ignoredRuleMatches.insert(key.get<std::string>());
+  }
 }
 
 void IgnoreList::ignore(const std::string& kind, const std::vector<std::string>& keys) {
-  if (kind == "verificationCode") {
+  if (kind == "rule") {
+    ignoredRuleMatches.insert(keys.begin(), keys.end());
+  } else if (kind == "verificationCode") {
     ignoredCodes.insert(keys.begin(), keys.end());
   } else {
     ignoredGroups.emplace_back(keys.begin(), keys.end());
@@ -49,7 +54,11 @@ void IgnoreList::ignore(const std::string& kind, const std::vector<std::string>&
 }
 
 void IgnoreList::stopIgnoring(const std::string& kind, const std::vector<std::string>& keys) {
-  if (kind == "verificationCode") {
+  if (kind == "rule") {
+    for (const auto& key : keys) {
+      ignoredRuleMatches.erase(key);
+    }
+  } else if (kind == "verificationCode") {
     for (const auto& key : keys) {
       ignoredCodes.erase(key);
     }
@@ -73,9 +82,13 @@ bool IgnoreList::isIgnoredCode(const std::string& key) const {
   return ignoredCodes.count(key) != 0;
 }
 
+bool IgnoreList::isIgnoredRuleMatch(const std::string& ruleName, const std::string& key) const {
+  return ignoredRuleMatches.count(ruleName + "|" + key) != 0;
+}
+
 std::vector<CleanupAction> IgnoreList::removeIgnored(const std::vector<CleanupAction>& actions,
                                                      const std::vector<EmailMessage>& messages) const {
-  if (ignoredGroups.empty() && ignoredCodes.empty()) {
+  if (ignoredGroups.empty() && ignoredCodes.empty() && ignoredRuleMatches.empty()) {
     return actions;
   }
   std::map<std::pair<std::string, std::string>, const EmailMessage*> messageByIdentifier;
@@ -85,6 +98,12 @@ std::vector<CleanupAction> IgnoreList::removeIgnored(const std::vector<CleanupAc
   std::vector<CleanupAction> kept;
   for (const auto& action : actions) {
     const std::string key = messageIdentityKey(action.message);
+    if (action.reason == CleanupReason::Rule) {
+      if (!isIgnoredRuleMatch(action.ruleName, key)) {
+        kept.push_back(action);
+      }
+      continue;
+    }
     if (action.reason == CleanupReason::OldVerificationCode) {
       if (!isIgnoredCode(key)) {
         kept.push_back(action);
@@ -101,7 +120,9 @@ std::vector<CleanupAction> IgnoreList::removeIgnored(const std::vector<CleanupAc
 }
 
 void IgnoreList::save() const {
-  nlohmann::json document = {{"duplicateGroups", nlohmann::json::array()}, {"verificationCodes", ignoredCodes}};
+  nlohmann::json document = {{"duplicateGroups", nlohmann::json::array()},
+                             {"verificationCodes", ignoredCodes},
+                             {"ruleMatches", ignoredRuleMatches}};
   for (const auto& group : ignoredGroups) {
     document["duplicateGroups"].push_back(group);
   }

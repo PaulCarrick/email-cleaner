@@ -131,3 +131,21 @@ TEST(MailboxCleanerTests, ExcludesFoldersByNamePathOrSpecialUse) {
     email_cleaner::MailboxCleaner::isExcludedFolder({"Archive/Old", "Archive/Old", "Archive", ""}, excluded));
   EXPECT_FALSE(email_cleaner::MailboxCleaner::isExcludedFolder({"Sent", "Sent", "Sent", "\\Sent"}, excluded));
 }
+
+TEST(SettingsTests, ParsesAndChecksRules) {
+  const auto settings = email_cleaner::parseSettings(R"({
+    "masterAccount": "a",
+    "accounts": [{"name": "a", "emailAddress": "a@b.c", "provider": "imap", "providerSettings": {"host": "h"}}],
+    "rules": [{"name": "Deals", "conditions": [{"field": "sender", "value": "shop"}, {"field": "olderThanDays", "value": 30}],
+               "action": "move", "folder": "Deals", "accounts": ["a"], "stopProcessing": false}]
+  })");
+  ASSERT_EQ(settings.rules.size(), 1u);
+  EXPECT_EQ(settings.rules[0].conditions[1].value, "30");
+  EXPECT_FALSE(settings.rules[0].stopProcessing);
+  EXPECT_THROW(email_cleaner::parseSettings(R"({
+    "masterAccount": "a",
+    "accounts": [{"name": "a", "emailAddress": "a@b.c", "provider": "imap", "providerSettings": {"host": "h"}}],
+    "rules": [{"name": "Everything", "conditions": [], "action": "delete"}]
+  })"),
+               std::runtime_error);
+}

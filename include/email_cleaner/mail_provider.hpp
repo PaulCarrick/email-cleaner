@@ -44,6 +44,12 @@ public:
   // The account's deleted-items (trash) folder.
   virtual MailFolder deletedItemsFolder() = 0;
 
+  // Where archived email goes (Gmail: All Mail), created as "Archive" when the account has none.
+  virtual MailFolder archiveFolder() = 0;
+
+  // The account's junk (spam) folder, created as "Junk" when the account has none.
+  virtual MailFolder junkFolder() = 0;
+
   // Moves a message to another folder of the same account and returns its new identifier.
   virtual std::string moveMessage(const std::string& messageIdentifier, const MailFolder& destination) = 0;
 

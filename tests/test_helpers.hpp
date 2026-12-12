@@ -195,6 +195,8 @@ public:
   }
 
   email_cleaner::MailFolder deletedItemsFolder() override { return folderList[1]; }
+  email_cleaner::MailFolder archiveFolder() override { return ensureTopLevelFolder("Archive"); }
+  email_cleaner::MailFolder junkFolder() override { return ensureTopLevelFolder("Junk"); }
 
   std::string moveMessage(const std::string& messageIdentifier,
                           const email_cleaner::MailFolder& destination) override {

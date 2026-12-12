@@ -142,12 +142,13 @@ export function MoveBackPage() {
                         {email.sender || "unknown sender"}
                         {email.received && ` · ${formatDate(email.received)}`}
                       </span>
+                      {email.reason.startsWith("rule") && <span className="muted">{email.reason.replace(/^rule /, "Rule ")}</span>}
                       <span className="muted">
                         Back to {email.sourceAccount} › {email.sourceFolder} · moved {formatDate(email.movedAt)}
                       </span>
                     </span>
-                    <StatusPill tone={email.reason === "duplicate" ? "accent" : "neutral"}>
-                      {email.reason === "duplicate" ? "Duplicate" : "Old code"}
+                    <StatusPill tone={email.reason === "duplicate" ? "accent" : email.reason.startsWith("rule") ? "warning" : "neutral"}>
+                      {email.reason === "duplicate" ? "Duplicate" : email.reason.startsWith("rule") ? "Rule" : "Old code"}
                     </StatusPill>
                   </label>
                 </li>

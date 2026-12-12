@@ -237,6 +237,9 @@ EmailMessage ImapMailProvider::toEmailMessage(const FetchedMessage& fetched, con
   message.folderPath = folder.displayPath;
   message.internetMessageIdentifier = parsed.messageIdentifier;
   message.senderAddress = parsed.senderAddress;
+  message.senderName = parsed.senderName;
+  message.recipients = parsed.recipients;
+  message.hasAttachments = parsed.hasAttachments;
   message.subject = parsed.subject;
   message.bodyText = parsed.bodyText;
   if (!fetched.internalDate.empty()) {
@@ -408,6 +411,38 @@ MailFolder ImapMailProvider::deletedItemsFolder() {
   });
 }
 
+MailFolder ImapMailProvider::specialFolder(const std::string& specialUse, const std::vector<std::string>& names) {
+  return withReconnect([&] {
+    for (const auto& folder : folders()) {
+      if (folder.specialUse == specialUse) {
+        return folder;
+      }
+    }
+    for (const auto& name : names) {
+      for (const auto& folder : folders()) {
+        if (toLowerCase(folder.displayPath) == toLowerCase(name)) {
+          return folder;
+        }
+      }
+    }
+    return ensureTopLevelFolder(names.front());
+  });
+}
+
+MailFolder ImapMailProvider::archiveFolder() {
+  // Gmail has no Archive folder: archiving means keeping the email only in All Mail.
+  for (const auto& folder : withReconnect([this] { return folders(); })) {
+    if (folder.specialUse == "\\All") {
+      return folder;
+    }
+  }
+  return specialFolder("\\Archive", {"Archive", "Archives"});
+}
+
+MailFolder ImapMailProvider::junkFolder() {
+  return specialFolder("\\Junk", {"Junk", "Junk Email", "Spam", "Bulk Mail"});
+}
+
 std::string ImapMailProvider::fetchMessageIdentifierHeader(std::uint32_t uniqueIdentifier) {
   const auto fetched = fetchMessages(std::to_string(uniqueIdentifier), "(UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])");
   if (fetched.empty()) {
@@ -439,8 +474,25 @@ std::string ImapMailProvider::moveMessage(const std::string& messageIdentifier, 
     const std::string messageIdentifierHeader = fetchMessageIdentifierHeader(reference.uniqueIdentifier);
     const std::string uniqueIdentifierText = std::to_string(reference.uniqueIdentifier);
 
+    // Gmail's All Mail holds every message; moving out of it would delete the message, so a
+    // message there (archived) is brought back by adding the destination label (a copy).
+    // (Moves out of All Mail only happen when moving back, after the folders were listed.)
+    bool fromAllMail = false;
+    if (cachedFolders) {
+      for (const auto& folder : *cachedFolders) {
+        if (folder.identifier == reference.mailbox && folder.specialUse == "\\All") {
+          fromAllMail = true;
+        }
+      }
+    }
+    if (fromAllMail) {
+      selectMailbox(reference.mailbox, false);
+    }
+
     ImapResult result;
-    if (connection->hasCapability("MOVE")) {
+    if (fromAllMail) {
+      result = connection->execute("UID COPY " + uniqueIdentifierText + " " + quoteImapString(destination.identifier));
+    } else if (connection->hasCapability("MOVE")) {
       result = connection->execute("UID MOVE " + uniqueIdentifierText + " " + quoteImapString(destination.identifier));
     } else {
       result = connection->execute("UID COPY " + uniqueIdentifierText + " " + quoteImapString(destination.identifier));

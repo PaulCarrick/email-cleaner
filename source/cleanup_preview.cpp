@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "email_cleaner/ignore_list.hpp"
+#include "email_cleaner/rule_engine.hpp"
 #include "email_cleaner/time_utilities.hpp"
 
 namespace email_cleaner {
@@ -59,7 +60,12 @@ nlohmann::json describeCopy(const EmailMessage& message, const Settings& setting
 nlohmann::json actionToJson(const CleanupAction& action) {
   const EmailMessage& message = action.message;
   return {
-    {"reason", action.reason == CleanupReason::Duplicate ? "duplicate" : "verificationCode"},
+    {"reason", action.reason == CleanupReason::Duplicate ? "duplicate"
+               : action.reason == CleanupReason::Rule  ? "rule"
+                                                       : "verificationCode"},
+    {"ruleName", action.ruleName},
+    {"ruleAction", describeRuleAction(action.ruleAction)},
+    {"ruleFolder", action.ruleFolder},
     {"keptMessageAccountName", action.keptMessageAccountName},
     {"keptMessageIdentifier", action.keptMessageIdentifier},
     {"matchPercent", action.matchPercent},
@@ -77,8 +83,13 @@ nlohmann::json actionToJson(const CleanupAction& action) {
 
 CleanupAction actionFromJson(const nlohmann::json& document) {
   CleanupAction action;
-  action.reason =
-    document.at("reason").get<std::string>() == "duplicate" ? CleanupReason::Duplicate : CleanupReason::OldVerificationCode;
+  const std::string reason = document.at("reason").get<std::string>();
+  action.reason = reason == "duplicate" ? CleanupReason::Duplicate
+                  : reason == "rule"    ? CleanupReason::Rule
+                                        : CleanupReason::OldVerificationCode;
+  action.ruleName = document.value("ruleName", std::string());
+  action.ruleAction = parseRuleAction(document.value("ruleAction", std::string("move")));
+  action.ruleFolder = document.value("ruleFolder", std::string());
   action.keptMessageAccountName = document.value("keptMessageAccountName", std::string());
   action.keptMessageIdentifier = document.value("keptMessageIdentifier", std::string());
   action.matchPercent = document.value("matchPercent", 100);
@@ -125,6 +136,7 @@ std::vector<PreviewEntry> buildPreviewEntries(const std::vector<CleanupAction>& 
   std::vector<std::pair<std::string, std::string>> groupOrder;
   std::map<std::pair<std::string, std::string>, std::vector<std::size_t>> copiesByKeeper;
   std::vector<PreviewEntry> codeEntries;
+  std::vector<PreviewEntry> ruleEntries;
   for (std::size_t index = 0; index < actions.size(); ++index) {
     const auto& action = actions[index];
     if (action.reason == CleanupReason::Duplicate) {
@@ -133,6 +145,13 @@ std::vector<PreviewEntry> buildPreviewEntries(const std::vector<CleanupAction>& 
         groupOrder.push_back(keeper);
       }
       copiesByKeeper[keeper].push_back(index);
+    } else if (action.reason == CleanupReason::Rule) {
+      auto details = describeCopy(action.message, settings, false);
+      details["ruleName"] = action.ruleName;
+      details["action"] = describeRuleAction(action.ruleAction);
+      details["destinationFolder"] = action.ruleFolder;
+      ruleEntries.push_back(
+        {"rule", details, {index}, {action.ruleName + "|" + messageIdentityKey(action.message)}});
     } else {
       codeEntries.push_back(
         {"verificationCode", describeCopy(action.message, settings, false), {index}, {messageIdentityKey(action.message)}});
@@ -171,6 +190,7 @@ std::vector<PreviewEntry> buildPreviewEntries(const std::vector<CleanupAction>& 
                        messageKeys});
   }
   entries.insert(entries.end(), codeEntries.begin(), codeEntries.end());
+  entries.insert(entries.end(), ruleEntries.begin(), ruleEntries.end());
   return entries;
 }
 
@@ -178,11 +198,14 @@ nlohmann::json buildPreview(const std::vector<CleanupAction>& actions, const std
                             const Settings& settings) {
   nlohmann::json groups = nlohmann::json::array();
   nlohmann::json verificationCodes = nlohmann::json::array();
+  nlohmann::json ruleMatches = nlohmann::json::array();
   std::size_t duplicateCount = 0;
   for (const auto& entry : buildPreviewEntries(actions, messages, settings)) {
     if (entry.kind == "duplicate") {
       groups.push_back(entry.details);
       duplicateCount += entry.actionIndexes.size();
+    } else if (entry.kind == "rule") {
+      ruleMatches.push_back(entry.details);
     } else {
       verificationCodes.push_back(entry.details);
     }
@@ -191,6 +214,7 @@ nlohmann::json buildPreview(const std::vector<CleanupAction>& actions, const std
     {"duplicateGroups", groups},
     {"duplicateCount", duplicateCount},
     {"verificationCodes", verificationCodes},
+    {"ruleMatches", ruleMatches},
     {"moveCount", actions.size()},
   };
 }

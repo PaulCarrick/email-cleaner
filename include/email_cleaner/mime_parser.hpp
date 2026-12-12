@@ -11,6 +11,10 @@ struct ParsedEmail {
   std::string messageIdentifier;
   std::string subject;
   std::string senderAddress;
+  std::string senderName;
+  std::string recipients;
+  // True when the message is multipart/mixed or a part is marked as an attachment.
+  bool hasAttachments = false;
   // The readable body: the plain-text part when there is one, otherwise the HTML part as text.
   std::string bodyText;
 };

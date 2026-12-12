@@ -194,9 +194,13 @@ std::vector<CleanupAction> DuplicateFinder::findDuplicates(const std::vector<Ema
     }
     for (const std::size_t memberIndex : members) {
       if (memberIndex != keeperIndex) {
-        actions.push_back(CleanupAction{messages[memberIndex], CleanupReason::Duplicate,
-                                        messages[keeperIndex].accountName, messages[keeperIndex].identifier,
-                                        matchPercentBetween(memberIndex, keeperIndex)});
+        CleanupAction action;
+        action.message = messages[memberIndex];
+        action.reason = CleanupReason::Duplicate;
+        action.keptMessageAccountName = messages[keeperIndex].accountName;
+        action.keptMessageIdentifier = messages[keeperIndex].identifier;
+        action.matchPercent = matchPercentBetween(memberIndex, keeperIndex);
+        actions.push_back(std::move(action));
       }
     }
   }

@@ -38,6 +38,24 @@ anything, and every move is logged so it can be undone.
 7. Writes every move to the move log (`moveLogPath`), with the account, folder and message it
    came from.
 
+## Rules
+
+Outlook-style rules live at the bottom of **Cleaning rules** (and in `rules` in the settings file).
+Each rule has a name, an on/off switch, the accounts it applies to (all by default), conditions that
+must all match, an action, and "stop checking other rules".
+
+- Conditions: sender (address or name) contains, To or Cc contains, subject contains, body
+  contains (comma-separated values match any of them, ignoring capitals), older than N days, and
+  has attachments.
+- Actions, always within the email's own account and logged for Move back: **Move** to a folder,
+  **Delete** (moves to Deleted Items; nothing is permanently deleted), **Archive** (the Archive
+  folder, or All Mail in Gmail) and **Mark as junk** (the Junk folder).
+- Rules are checked top to bottom in the same pass as duplicates, and win over them. Matches show
+  in Preview with Ignore (ignoring a rule match stops that rule for that email only), are carried
+  out by Move or Clean, and can be moved back.
+- **Test** counts how many emails from the last four weeks a saved rule matches, changing nothing
+  (`email-cleaner test-rule --rule NAME [--weeks N]`).
+
 ## Batches and the background service
 
 The settings app runs cleaning through a background service (`email-cleaner serve`) that keeps

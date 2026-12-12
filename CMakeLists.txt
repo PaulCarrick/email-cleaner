@@ -57,6 +57,7 @@ add_library(email_cleaner_core
   source/move_journal.cpp
   source/message_mover.cpp
   source/ignore_list.cpp
+  source/rule_engine.cpp
   source/cleanup_preview.cpp
   source/mailbox_cleaner.cpp
   source/date_windows.cpp
@@ -91,6 +92,7 @@ if(EMAIL_CLEANER_BUILD_TESTS)
     tests/date_windows_tests.cpp
     tests/batch_job_tests.cpp
     tests/ignore_list_tests.cpp
+    tests/rule_engine_tests.cpp
     tests/verification_code_detector_tests.cpp
     tests/settings_tests.cpp
     tests/time_utilities_tests.cpp

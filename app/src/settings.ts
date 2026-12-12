@@ -29,6 +29,46 @@ export interface GeminiSettings {
   maximumCharactersPerMessage: number;
 }
 
+export type RuleConditionField = "sender" | "recipient" | "subject" | "body" | "olderThanDays" | "hasAttachments";
+
+export interface RuleCondition {
+  field: RuleConditionField;
+  value: string;
+}
+
+export interface MailRule {
+  name: string;
+  enabled: boolean;
+  accounts: string[];
+  conditions: RuleCondition[];
+  action: "move" | "delete" | "archive" | "junk";
+  folder: string;
+  stopProcessing: boolean;
+}
+
+export const ruleConditionFields: { value: RuleConditionField; label: string; placeholder: string }[] = [
+  { value: "sender", label: "Sender contains", placeholder: "news@shop.com, Shop Deals" },
+  { value: "recipient", label: "To or Cc contains", placeholder: "you@example.com" },
+  { value: "subject", label: "Subject contains", placeholder: "sale, offer" },
+  { value: "body", label: "Body contains", placeholder: "unsubscribe" },
+  { value: "olderThanDays", label: "Older than (days)", placeholder: "30" },
+  { value: "hasAttachments", label: "Has attachments", placeholder: "" },
+];
+
+export const ruleActions: { value: MailRule["action"]; label: string }[] = [
+  { value: "move", label: "Move to folder" },
+  { value: "delete", label: "Delete (to Deleted Items)" },
+  { value: "archive", label: "Archive" },
+  { value: "junk", label: "Mark as junk" },
+];
+
+export function createRule(existingNames: string[]): MailRule {
+  let name = "New rule";
+  let counter = 2;
+  while (existingNames.includes(name)) name = `New rule ${counter++}`;
+  return { name, enabled: true, accounts: [], conditions: [{ field: "sender", value: "" }], action: "archive", folder: "", stopProcessing: true };
+}
+
 export interface Settings {
   masterAccount: string;
   accounts: AccountSettings[];
@@ -43,6 +83,7 @@ export interface Settings {
   batchWindow: "day" | "week" | "month";
   resultsPerPage: number;
   matchThreshold: number;
+  rules: MailRule[];
   [key: string]: unknown;
 }
 
@@ -141,6 +182,7 @@ export function createDefaultSettings(): Settings {
     batchWindow: "week",
     resultsPerPage: 20,
     matchThreshold: 90,
+    rules: [],
   };
 }
 
@@ -156,6 +198,7 @@ export function normalizeSettings(raw: Partial<Settings>, migrate = true): Setti
     microsoft: { ...defaults.microsoft, ...(raw.microsoft ?? {}) },
     google: { ...defaults.google, ...(raw.google ?? {}) },
     accounts: (raw.accounts ?? []).map((account) => ({ ...account })),
+    rules: (raw.rules ?? []).map((rule) => ({ ...createRule([]), ...rule, conditions: (rule.conditions ?? []).map((condition) => ({ ...condition, value: String(condition.value) })) })),
   };
   // The engine always adds the duplicates folder itself, so it is not shown in the list.
   settings.excludedFolders = settings.excludedFolders.filter((folder) => folder !== settings.duplicatesFolderName);
@@ -254,6 +297,17 @@ export function findSettingsProblems(settings: Settings, googleSignInAvailable =
 
   if (!googleSignInAvailable && settings.accounts.some((account) => account.provider === "gmail")) {
     problems.push("This copy of Email Cleaner has no Google sign-in. Switch the Gmail account to an app password.");
+  }
+  const ruleNames = new Set<string>();
+  for (const rule of settings.rules) {
+    const label = `Rule "${rule.name || "(no name)"}"`;
+    if (!rule.name.trim()) problems.push("Every rule needs a name.");
+    else if (ruleNames.has(rule.name)) problems.push(`${label}: another rule has the same name.`);
+    ruleNames.add(rule.name);
+    if (rule.conditions.length === 0 || rule.conditions.some((condition) => condition.value.trim() === "")) {
+      problems.push(`${label}: fill in every condition (a rule needs at least one).`);
+    }
+    if (rule.action === "move" && !rule.folder.trim()) problems.push(`${label}: choose the folder to move to.`);
   }
   if (!/^[\x20-\x7e]+$/.test(settings.duplicatesFolderName)) {
     problems.push("The duplicates folder name must use plain letters, numbers and punctuation.");

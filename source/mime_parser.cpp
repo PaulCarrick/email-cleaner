@@ -104,6 +104,7 @@ std::string decodeTransferEncoding(std::string_view body, const std::string& tra
 struct ExtractedText {
   std::optional<std::string> plainText;
   std::optional<std::string> htmlText;
+  bool sawAttachment = false;
 };
 
 void extractText(const std::map<std::string, std::string>& headers, std::string_view body, int depth,
@@ -114,6 +115,7 @@ void extractText(const std::map<std::string, std::string>& headers, std::string_
   const auto dispositionIterator = headers.find("content-disposition");
   if (dispositionIterator != headers.end() &&
       parseStructuredHeader(dispositionIterator->second).value == "attachment") {
+    extracted.sawAttachment = true;
     return;
   }
   const auto encodingIterator = headers.find("content-transfer-encoding");
@@ -154,6 +156,18 @@ void extractText(const std::map<std::string, std::string>& headers, std::string_
   } else if (contentType.value == "text/html" && !extracted.htmlText) {
     extracted.htmlText = htmlToText(convertToUtf8(decodeTransferEncoding(body, transferEncoding), charset));
   }
+}
+
+std::string extractDisplayName(const std::string& fromHeader) {
+  const auto open = fromHeader.rfind('<');
+  if (open == std::string::npos || open == 0) {
+    return {};
+  }
+  std::string name = trim(fromHeader.substr(0, open));
+  if (name.size() >= 2 && name.front() == '"' && name.back() == '"') {
+    name = name.substr(1, name.size() - 2);
+  }
+  return name;
 }
 
 std::string extractAddress(const std::string& fromHeader) {
@@ -367,10 +381,23 @@ ParsedEmail parseEmail(std::string_view headerSection, std::string_view bodySect
   ParsedEmail email;
   email.messageIdentifier = trim(headerValue("message-id"));
   email.subject = decodeEncodedWords(headerValue("subject"));
-  email.senderAddress = extractAddress(decodeEncodedWords(headerValue("from")));
+  const std::string from = decodeEncodedWords(headerValue("from"));
+  email.senderAddress = extractAddress(from);
+  email.senderName = extractDisplayName(from);
+  email.recipients = decodeEncodedWords(headerValue("to"));
+  const std::string carbonCopy = decodeEncodedWords(headerValue("cc"));
+  if (!carbonCopy.empty()) {
+    email.recipients += (email.recipients.empty() ? "" : ", ") + carbonCopy;
+  }
+  const auto contentTypeIterator = headers.find("content-type");
+  if (contentTypeIterator != headers.end() &&
+      toLowerCase(contentTypeIterator->second).find("multipart/mixed") != std::string::npos) {
+    email.hasAttachments = true;
+  }
 
   ExtractedText extracted;
   extractText(headers, bodySection, 0, extracted);
+  email.hasAttachments = email.hasAttachments || extracted.sawAttachment;
   if (extracted.plainText) {
     email.bodyText = *extracted.plainText;
   } else if (extracted.htmlText) {

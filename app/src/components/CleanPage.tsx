@@ -221,6 +221,10 @@ export function CleanPage(props: { settings: Settings; hasUnsavedChanges: boolea
               <span className="muted">old codes</span>
             </div>
             <div>
+              <span className="run-number">{status.ruleMatches ?? 0}</span>
+              <span className="muted">rule matches</span>
+            </div>
+            <div>
               <span className="run-number">{status.movedCount ?? 0}</span>
               <span className="muted">moved</span>
             </div>
