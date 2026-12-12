@@ -200,7 +200,7 @@ function DuplicatesFolderField(props: { settings: Settings; onChange: (settings:
         <input
           className="input"
           value={settings.duplicatesFolderName}
-          placeholder="Duplicates"
+          placeholder="Cleanup"
           onChange={(event) => onChange({ ...settings, duplicatesFolderName: event.target.value })}
         />
         {folders ? (

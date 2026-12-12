@@ -106,7 +106,7 @@ Settings parseSettings(const std::string& jsonText) {
       account.providerSettings = accountDocument.value("providerSettings", nlohmann::json::object());
       settings.accounts.push_back(std::move(account));
     }
-    settings.duplicatesFolderName = document.value("duplicatesFolderName", std::string("Duplicates"));
+    settings.duplicatesFolderName = document.value("duplicatesFolderName", std::string("Cleanup"));
     settings.duplicatesInMasterAccount = document.value("duplicatesInMasterAccount", true);
     settings.excludedFolders = document.value("excludedFolders", defaultExcludedFolders);
     settings.protectedSenders = document.value("protectedSenders", std::vector<std::string>{});

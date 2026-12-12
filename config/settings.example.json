@@ -4,7 +4,7 @@
     { "name": "primary", "emailAddress": "you@outlook.com", "provider": "outlook" },
     { "name": "secondary", "emailAddress": "you@hotmail.com", "provider": "outlook" }
   ],
-  "duplicatesFolderName": "Duplicates",
+  "duplicatesFolderName": "Cleanup",
   "excludedFolders": ["\\Trash", "\\Junk", "Deleted Items", "Junk Email"],
   "verificationCodeMaximumAgeDays": 7,
   "verificationPhrases": [
