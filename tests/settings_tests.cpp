@@ -103,6 +103,15 @@ TEST(SettingsTests, RejectsUnknownProvider) {
                std::runtime_error);
 }
 
+TEST(SettingsTests, RejectsGmailWithAnAppPassword) {
+  EXPECT_THROW(email_cleaner::parseSettings(R"({
+    "masterAccount": "g",
+    "accounts": [{"name": "g", "emailAddress": "me@gmail.com", "provider": "imap",
+                  "providerSettings": {"host": "imap.gmail.com"}}]
+  })"),
+               std::runtime_error);
+}
+
 TEST(SettingsTests, RejectsMalformedJson) {
   EXPECT_THROW(email_cleaner::parseSettings("{ not json"), std::runtime_error);
 }

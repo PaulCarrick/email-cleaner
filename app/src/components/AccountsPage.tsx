@@ -182,14 +182,6 @@ function AccountEditor(props: EditorProps) {
   const usesPassword = accountUsesPassword(account);
   const isGmail = account.accountType === "gmail";
 
-  // Gmail can sign in with Google (when this build has it) or with an app password.
-  const setGmailMethod = (method: "google" | "password") =>
-    props.onChange((current) => ({
-      ...current,
-      provider: method === "google" ? "gmail" : "imap",
-      providerSettings: { ...(current.providerSettings ?? {}), host: accountTypes.gmail.defaultHost },
-    }));
-
   const setProviderSetting = (key: keyof ProviderSettings, value: string | number | undefined) =>
     props.onChange((current) => ({ ...current, providerSettings: { ...(current.providerSettings ?? {}), [key]: value } }));
 
@@ -197,7 +189,7 @@ function AccountEditor(props: EditorProps) {
     props.onChange((current) => {
       const description = accountTypes[accountType];
       const host = accountType === "imap" ? "" : description.defaultHost;
-      // Gmail always starts with Sign in with Google; an app password is only chosen by hand.
+      // Gmail always uses Sign in with Google; app passwords are not offered.
       const provider = description.provider;
       return {
         ...current,
@@ -265,25 +257,11 @@ function AccountEditor(props: EditorProps) {
             }}
           />
 
-          {isGmail && !props.googleSignInAvailable && !usesPassword && (
+          {isGmail && !props.googleSignInAvailable && (
             <p className="field-hint">
               This copy of Email Cleaner was built without Sign in with Google, so this account can't sign in yet.
               Install the latest Email Cleaner to sign in with Google.
             </p>
-          )}
-
-          {isGmail && props.googleSignInAvailable && (
-            <div className="field">
-              <span className="field-label">Sign-in method</span>
-              <Tabs
-                value={usesPassword ? "password" : "google"}
-                onChange={setGmailMethod}
-                options={[
-                  { value: "google", label: "Sign in with Google" },
-                  { value: "password", label: "App password" },
-                ]}
-              />
-            </div>
           )}
 
           {usesPassword ? (

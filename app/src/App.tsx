@@ -206,7 +206,7 @@ export default function App() {
                   <Icon name="check" /> Saved
                 </span>
               ) : migratedAccounts.length > 0 && problems.length === 0 ? (
-                <span>Your Gmail account now uses its full address. Save to start using it.</span>
+                <span>Your Gmail account now uses Sign in with Google. Save, then sign in to start using it.</span>
               ) : problems.length > 0 ? (
                 <span className="text-warning">{problems[0]}</span>
               ) : (
