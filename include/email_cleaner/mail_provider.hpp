@@ -1,6 +1,7 @@
 #pragma once
 
 #include <chrono>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -13,7 +14,13 @@ namespace email_cleaner {
 // Every vendor implements this interface; nothing else in the program depends on a vendor.
 class MailProvider {
 public:
+  // Called for each message as it is read while listing a folder: the message, how many of the
+  // folder's matching messages have been read, and how many there are.
+  using ProgressListener = std::function<void(const EmailMessage& message, std::size_t done, std::size_t total)>;
+
   virtual ~MailProvider() = default;
+
+  void setProgressListener(ProgressListener listener) { progressListener = std::move(listener); }
 
   virtual const std::string& accountName() const = 0;
 
@@ -53,6 +60,16 @@ public:
 
   // Looks up a folder by identifier, used by restore to move messages back.
   virtual std::optional<MailFolder> findFolder(const std::string& folderIdentifier) = 0;
+
+protected:
+  void reportProgress(const EmailMessage& message, std::size_t done, std::size_t total) const {
+    if (progressListener) {
+      progressListener(message, done, total);
+    }
+  }
+
+private:
+  ProgressListener progressListener;
 };
 
 }  // namespace email_cleaner

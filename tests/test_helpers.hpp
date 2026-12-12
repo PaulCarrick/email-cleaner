@@ -170,6 +170,9 @@ public:
         found.push_back(message);
       }
     }
+    for (std::size_t index = 0; index < found.size(); ++index) {
+      reportProgress(found[index], index + 1, found.size());
+    }
     return found;
   }
 

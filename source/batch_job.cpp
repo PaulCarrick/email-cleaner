@@ -15,7 +15,8 @@ namespace email_cleaner {
 
 namespace {
 
-constexpr std::size_t keptLogLines = 200;
+// Enough lines to follow a run with a line every ten messages.
+constexpr std::size_t keptLogLines = 500;
 
 std::filesystem::path processedRangesPath(const Settings& settings) {
   return settings.moveLogPath.parent_path() / "processed-ranges.json";
@@ -43,9 +44,62 @@ void BatchJob::log(const std::string& line) {
   }
 }
 
+void BatchJob::setPhase(const std::string& phase) {
+  std::lock_guard lock(mutex);
+  progress.phase = phase;
+}
+
+std::string BatchJob::accountAddress(const std::string& accountName) const {
+  for (const auto& account : settings.accounts) {
+    if (account.name == accountName) {
+      return account.emailAddress;
+    }
+  }
+  return accountName;
+}
+
+// Counts and logs each request to the judge, so the app can show Gemini's part of the work.
+class CountingJudge : public ContentJudge {
+public:
+  CountingJudge(ContentJudge& judge, int matchThreshold, std::function<void(const std::string&)> report)
+    : judge(judge), matchThreshold(matchThreshold), report(std::move(report)) {}
+
+  std::vector<int> scoreSimilarity(const std::vector<EmailMessage>& messages,
+                                   const std::vector<std::pair<std::size_t, std::size_t>>& pairs) override {
+    report("Asking Gemini to score " + std::to_string(pairs.size()) + " look-alike " +
+           (pairs.size() == 1 ? "pair" : "pairs") + " (" + std::to_string(messages.size()) + " bodies)");
+    auto scores = judge.scoreSimilarity(messages, pairs);
+    std::size_t matching = 0;
+    for (const int score : scores) {
+      matching += score >= matchThreshold ? 1 : 0;
+    }
+    std::string detail;
+    for (std::size_t index = 0; index < scores.size() && index < 8; ++index) {
+      detail += (index == 0 ? "" : ", ") + std::to_string(scores[index]) + "%";
+    }
+    report("Gemini scores: " + detail + (scores.size() > 8 ? ", …" : "") + " (" + std::to_string(matching) + " at or above " +
+           std::to_string(matchThreshold) + "%)");
+    return scores;
+  }
+
+  bool isVerificationCode(const EmailMessage& message) override {
+    const bool answer = judge.isVerificationCode(message);
+    report("Asked Gemini whether \"" + message.subject + "\" is a verification code: " + (answer ? "yes" : "no"));
+    return answer;
+  }
+
+private:
+  ContentJudge& judge;
+  int matchThreshold;
+  std::function<void(const std::string&)> report;
+};
+
 void BatchJob::setState(const std::string& newState) {
   std::lock_guard lock(mutex);
   state = newState;
+  if (newState == "finished" || newState == "paused" || newState == "failed") {
+    progress.phase.clear();
+  }
 }
 
 void BatchJob::requestPause() {
@@ -76,10 +130,40 @@ void BatchJob::connect() {
     log(line);
   }
   std::map<std::string, MailProvider*> providersByAccount;
+  setPhase("connecting");
   for (auto& [accountName, provider] : providers) {
+    {
+      std::lock_guard lock(mutex);
+      progress.account = accountAddress(accountName);
+      progress.folder.clear();
+    }
+    log("Connecting to " + accountAddress(accountName) + "…");
     const std::string address = provider->connect();
     log("Connected to \"" + accountName + "\" (" + address + ")");
     providersByAccount[accountName] = provider.get();
+
+    // Every tenth message read is logged, with the running counts shown in the app.
+    provider->setProgressListener([this, accountName](const EmailMessage& message, std::size_t done, std::size_t total) {
+      std::string line;
+      {
+        std::lock_guard lock(mutex);
+        progress.folderDone = done;
+        progress.folderTotal = total;
+        ++progress.windowMessages;
+        ++progress.totalMessages;
+        progress.lastSubject = message.subject;
+        progress.lastSender = message.senderAddress;
+        progress.lastReceived = formatIsoTimestamp(message.receivedTime);
+        if (done % 10 == 0 || done == total) {
+          line = progress.account + " › " + progress.folder + ": " + std::to_string(done) + " of " +
+                 std::to_string(total) + " · \"" + message.subject.substr(0, 80) + "\" from " + message.senderAddress +
+                 " · " + progress.lastReceived;
+        }
+      }
+      if (!line.empty()) {
+        log(line);
+      }
+    });
 
     // Folders are listed once per run. Deleted items and views of mail stored elsewhere are skipped.
     auto excludedFolders = settings.excludedFolders;
@@ -93,6 +177,7 @@ void BatchJob::connect() {
         folders.push_back(folder);
       }
     }
+    log(accountAddress(accountName) + ": " + std::to_string(folders.size()) + " folders to scan; finding the oldest message…");
 
     std::optional<std::chrono::sys_seconds> accountOldest;
     for (const auto& folder : folders) {
@@ -107,8 +192,23 @@ void BatchJob::connect() {
     }
   }
   if (settings.gemini.enabled && httpClient != nullptr) {
-    contentJudge = std::make_unique<GeminiContentJudge>(*httpClient, settings.gemini);
+    geminiJudge = std::make_unique<GeminiContentJudge>(*httpClient, settings.gemini);
+    contentJudge = std::make_unique<CountingJudge>(*geminiJudge, settings.matchThreshold, [this](const std::string& line) {
+      {
+        std::lock_guard lock(mutex);
+        if (line.rfind("Asking", 0) == 0 || line.rfind("Asked", 0) == 0) {
+          ++progress.geminiRequests;
+        }
+      }
+      log(line);
+    });
   }
+  std::string oldestText;
+  {
+    std::lock_guard lock(mutex);
+    oldestText = oldestMail == std::chrono::sys_seconds{} ? std::string("none") : formatIsoTimestamp(oldestMail);
+  }
+  log("Oldest mail: " + oldestText + ". Working back from today one " + describeWindowSize(windowSize) + " at a time.");
   journal = std::make_unique<MoveJournal>(settings.moveLogPath);
   mover = std::make_unique<MessageMover>(providersByAccount, settings.masterAccount, settings.duplicatesFolderName,
                                          *journal, runIdentifier);
@@ -116,9 +216,22 @@ void BatchJob::connect() {
 
 std::vector<EmailMessage> BatchJob::scanWindow(const DateWindow& window) {
   std::vector<EmailMessage> messages;
+  setPhase("scanning");
+  {
+    std::lock_guard lock(mutex);
+    progress.windowMessages = 0;
+  }
+  log("Scanning " + windowLabel(window) + "…");
   for (auto& [accountName, provider] : providers) {
     std::set<std::string> seenServerMessageKeys;
     for (const auto& folder : foldersByAccount[accountName]) {
+      {
+        std::lock_guard lock(mutex);
+        progress.account = accountAddress(accountName);
+        progress.folder = folder.displayPath;
+        progress.folderDone = 0;
+        progress.folderTotal = 0;
+      }
       for (auto& message : provider->listMessagesBetween(folder, window.start, window.end)) {
         // A message with several Gmail labels counts once.
         if (!message.serverMessageKey.empty() && !seenServerMessageKeys.insert(message.serverMessageKey).second) {
@@ -134,6 +247,17 @@ std::vector<EmailMessage> BatchJob::scanWindow(const DateWindow& window) {
 std::string BatchJob::moveEntries(const std::vector<std::size_t>& entryIndexes) {
   std::size_t windowMoved = 0;
   std::size_t windowFailed = 0;
+  {
+    std::lock_guard lock(mutex);
+    progress.phase = "moving";
+    progress.moveDone = 0;
+    progress.moveTotal = 0;
+    for (const std::size_t entryIndex : entryIndexes) {
+      if (entries[entryIndex].status == "found") {
+        progress.moveTotal += entries[entryIndex].actionIndexes.size();
+      }
+    }
+  }
   for (const std::size_t entryIndex : entryIndexes) {
     std::vector<std::size_t> actionIndexes;
     {
@@ -150,6 +274,18 @@ std::string BatchJob::moveEntries(const std::vector<std::size_t>& entryIndexes) 
       try {
         mover->moveToDuplicates(action);
         ++entryMoved;
+        std::string line;
+        {
+          std::lock_guard lock(mutex);
+          ++progress.moveDone;
+          if (progress.moveDone % 10 == 0 || progress.moveDone == progress.moveTotal) {
+            line = "Moved " + std::to_string(progress.moveDone) + " of " + std::to_string(progress.moveTotal) + " · \"" +
+                   action.message.subject.substr(0, 80) + "\" from " + accountAddress(action.message.accountName);
+          }
+        }
+        if (!line.empty()) {
+          log(line);
+        }
       } catch (const std::exception& moveError) {
         log("FAILED " + action.message.accountName + " | " + action.message.folderPath + " | " +
             action.message.subject + ": " + moveError.what());
@@ -260,6 +396,8 @@ void BatchJob::run() {
         currentWindow = window;
       }
       const auto messages = scanWindow(window);
+      setPhase("matching");
+      log("Matching " + std::to_string(messages.size()) + " messages from " + windowLabel(window) + "…");
       const auto actions = MailboxCleaner::mergeActions(
         duplicateFinder.findDuplicates(messages), verificationDetector.findOldVerificationCodes(messages, currentTime));
       auto windowEntries = buildPreviewEntries(actions, messages, settings);
@@ -339,6 +477,20 @@ nlohmann::json BatchJob::status() const {
     {"waitingToMove", waitingToMove},
     {"movedCount", movedCount},
     {"failedCount", failedCount},
+    {"progress",
+     {{"phase", progress.phase},
+      {"account", progress.account},
+      {"folder", progress.folder},
+      {"folderDone", progress.folderDone},
+      {"folderTotal", progress.folderTotal},
+      {"windowMessages", progress.windowMessages},
+      {"totalMessages", progress.totalMessages},
+      {"lastSubject", progress.lastSubject},
+      {"lastSender", progress.lastSender},
+      {"lastReceived", progress.lastReceived},
+      {"geminiRequests", progress.geminiRequests},
+      {"moveDone", progress.moveDone},
+      {"moveTotal", progress.moveTotal}}},
     {"log", logDocument},
     {"logLineCount", logLineCount},
   };

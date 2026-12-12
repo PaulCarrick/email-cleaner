@@ -67,7 +67,26 @@ private:
     std::vector<std::size_t> actionIndexes;  // into foundActions
   };
 
+  // What the run is doing right now, shown live in the app.
+  struct Progress {
+    std::string phase;  // "connecting", "scanning", "matching", "moving" or empty
+    std::string account;
+    std::string folder;
+    std::size_t folderDone = 0;
+    std::size_t folderTotal = 0;
+    std::size_t windowMessages = 0;
+    std::size_t totalMessages = 0;
+    std::string lastSubject;
+    std::string lastSender;
+    std::string lastReceived;
+    std::size_t geminiRequests = 0;
+    std::size_t moveDone = 0;
+    std::size_t moveTotal = 0;
+  };
+
   void log(const std::string& line);
+  void setPhase(const std::string& phase);
+  std::string accountAddress(const std::string& accountName) const;
   void setState(const std::string& newState);
   void connect();
   std::vector<EmailMessage> scanWindow(const DateWindow& window);
@@ -79,6 +98,7 @@ private:
   BatchMode mode;
   ProviderFactory providerFactory;
   const HttpClient* httpClient;
+  std::unique_ptr<ContentJudge> geminiJudge;
   std::unique_ptr<ContentJudge> contentJudge;
   std::unique_ptr<MoveJournal> journal;
   std::unique_ptr<MessageMover> mover;
@@ -105,6 +125,7 @@ private:
   std::chrono::sys_seconds oldestMail{};
   std::size_t windowsScanned = 0;
   std::size_t windowsSkipped = 0;
+  Progress progress;
   std::size_t movedCount = 0;
   std::size_t failedCount = 0;
   std::atomic<bool> pauseRequested{false};

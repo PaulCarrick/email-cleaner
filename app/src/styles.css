@@ -500,3 +500,10 @@ code { font-family: var(--mono); }
 .preview-fields.wide { grid-template-columns: 90px minmax(0, 1fr); }
 .link:disabled { opacity: 0.5; cursor: not-allowed; text-decoration: none; }
 .page-notice { max-width: 1040px; margin: 0 auto; padding: 20px 40px 0; }
+
+/* Live progress */
+.progress-panel { display: grid; gap: 10px; padding: 14px 16px; border-radius: var(--radius-small); border: 1px solid var(--accent-border); background: var(--accent-bg); }
+.progress-phase { display: flex; align-items: center; gap: 8px; color: var(--text-h); }
+.progress-fields { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 4px 12px; margin: 0; font-size: 13px; }
+.progress-fields dt { color: var(--text); }
+.progress-fields dd { margin: 0; color: var(--text-h); overflow-wrap: anywhere; }

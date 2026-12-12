@@ -60,7 +60,8 @@ export function CleanPage(props: { settings: Settings; hasUnsavedChanges: boolea
   const [runs, setRuns] = useState<RunSummary[]>([]);
   const [undoing, setUndoing] = useState<string | null>(null);
   const [undoMessage, setUndoMessage] = useState<string | null>(null);
-  const [showLog, setShowLog] = useState(false);
+  const [showLog, setShowLog] = useState(true);
+  const logBox = useRef<HTMLDivElement>(null);
   const pageRef = useRef(page);
   pageRef.current = page;
 
@@ -99,6 +100,12 @@ export function CleanPage(props: { settings: Settings; hasUnsavedChanges: boolea
   useEffect(() => {
     refresh();
   }, [page, refresh]);
+
+  // Keep the newest activity in view inside the log, without scrolling the page.
+  useEffect(() => {
+    const box = logBox.current;
+    if (box) box.scrollTop = box.scrollHeight;
+  }, [status.logLineCount, status.log?.length, showLog]);
 
   const act = async (action: () => Promise<void>) => {
     try {
@@ -217,7 +224,7 @@ export function CleanPage(props: { settings: Settings; hasUnsavedChanges: boolea
               <span className="muted">moved</span>
             </div>
           </div>
-          {busy && status.currentWindow && <div className="muted">Now checking {status.currentWindow}.</div>}
+          {busy && status.progress && <ProgressPanel status={status} />}
           {status.state === "paused" && <div className="muted">Paused. The next run continues where this one stopped.</div>}
           {status.state === "failed" && <div className="notice danger">{status.error}</div>}
           {(status.failedCount ?? 0) > 0 && (
@@ -229,7 +236,8 @@ export function CleanPage(props: { settings: Settings; hasUnsavedChanges: boolea
             {showLog ? "Hide activity" : "Show activity"}
           </button>
           {showLog && (
-            <div className="log">
+            <div className="log" ref={logBox}>
+              {(status.log ?? []).length === 0 && <div className="log-line">Starting…</div>}
               {(status.log ?? []).map((line, index) => (
                 <div key={index} className={line.startsWith("FAILED") || line.startsWith("Error") ? "log-line failed" : "log-line"}>
                   {line}
@@ -288,6 +296,68 @@ export function CleanPage(props: { settings: Settings; hasUnsavedChanges: boolea
           </ul>
         )}
       </section>
+    </div>
+  );
+}
+
+const phaseNames: Record<string, string> = {
+  connecting: "Connecting to your accounts",
+  scanning: "Reading emails",
+  matching: "Comparing emails",
+  moving: "Moving emails",
+};
+
+// Live details of what the run is doing, refreshed every second.
+function ProgressPanel(props: { status: JobStatus }) {
+  const progress = props.status.progress!;
+  const received = progress.lastReceived ? new Date(progress.lastReceived) : null;
+  return (
+    <div className="progress-panel">
+      <div className="progress-phase">
+        <span className="spinner" />
+        <strong>{phaseNames[progress.phase] ?? "Working"}</strong>
+        {props.status.currentWindow && <span className="muted">· {props.status.currentWindow}</span>}
+      </div>
+      <dl className="progress-fields">
+        {progress.account && (
+          <>
+            <dt>Account</dt>
+            <dd>{progress.account}</dd>
+          </>
+        )}
+        {progress.phase === "scanning" && progress.folder && (
+          <>
+            <dt>Folder</dt>
+            <dd>
+              {progress.folder}
+              {progress.folderTotal > 0 && ` · ${progress.folderDone} of ${progress.folderTotal}`}
+            </dd>
+          </>
+        )}
+        {progress.phase === "moving" && (
+          <>
+            <dt>Moved</dt>
+            <dd>
+              {progress.moveDone} of {progress.moveTotal}
+            </dd>
+          </>
+        )}
+        <dt>Emails read</dt>
+        <dd>
+          {progress.windowMessages.toLocaleString()} in this {props.status.batchWindow ?? "period"} · {progress.totalMessages.toLocaleString()} in all
+        </dd>
+        {progress.lastSubject && (
+          <>
+            <dt>Last email</dt>
+            <dd>
+              "{progress.lastSubject}" from {progress.lastSender}
+              {received && !Number.isNaN(received.getTime()) && ` · ${received.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`}
+            </dd>
+          </>
+        )}
+        <dt>Gemini requests</dt>
+        <dd>{progress.geminiRequests}</dd>
+      </dl>
     </div>
   );
 }

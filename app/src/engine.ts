@@ -66,6 +66,21 @@ export interface JobStatus {
   failedCount?: number;
   log?: string[];
   logLineCount?: number;
+  progress?: {
+    phase: "" | "connecting" | "scanning" | "matching" | "moving";
+    account: string;
+    folder: string;
+    folderDone: number;
+    folderTotal: number;
+    windowMessages: number;
+    totalMessages: number;
+    lastSubject: string;
+    lastSender: string;
+    lastReceived: string;
+    geminiRequests: number;
+    moveDone: number;
+    moveTotal: number;
+  };
 }
 
 export interface ResultEntry {
@@ -350,7 +365,25 @@ function previewService(request: Record<string, unknown>): ServiceResponse {
           waitingToMove: total - moved,
           movedCount: moved,
           failedCount: 0,
-          log: ['Connected to "paul" (paul.j.carrick@gmail.com at imap.gmail.com)', ...Array.from({ length: windowsScanned }, (_, week) => `Week ${week + 1}: 340 messages, 4 to move`)],
+          progress: {
+            phase: finished ? "" : "scanning",
+            account: "paul.j.carrick@gmail.com",
+            folder: "INBOX",
+            folderDone: Math.floor((elapsed * 37) % 300),
+            folderTotal: 300,
+            windowMessages: Math.floor((elapsed * 37) % 300),
+            totalMessages: Math.floor(elapsed * 37),
+            lastSubject: "Your weekly roundup of deals",
+            lastSender: "news@shop.example",
+            lastReceived: "2026-11-25T14:02:00Z",
+            geminiRequests: windowsScanned * 2,
+            moveDone: 0,
+            moveTotal: 0,
+          },
+          log: [
+            'Connected to "paul" (paul.j.carrick@gmail.com at imap.gmail.com)',
+            ...Array.from({ length: Math.floor(elapsed * 3.7) }, (_, line) => `paul.j.carrick@gmail.com › INBOX: ${(line + 1) * 10} of 300 · "Your weekly roundup of deals" from news@shop.example · 2026-11-25T14:02:00Z`),
+          ],
         },
       };
     }

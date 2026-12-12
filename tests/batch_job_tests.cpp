@@ -115,3 +115,24 @@ TEST(BatchJobTests, PauseStopsBeforeTheNextWindow) {
   EXPECT_EQ(job.status()["state"], "paused");
   EXPECT_EQ(job.status()["windowsScanned"], 0);
 }
+
+TEST(BatchJobTests, ReportsProgressAndLogsEachStep) {
+  BatchFixture fixture("progress");
+  auto job = fixture.makeJob(email_cleaner::BatchMode::Preview);
+  job.run();
+  const auto status = job.status();
+  EXPECT_EQ(status["progress"]["totalMessages"], 5);
+  EXPECT_EQ(status["progress"]["phase"], "");
+  bool sawScanning = false;
+  bool sawFolderCount = false;
+  bool sawMatching = false;
+  for (const auto& line : status["log"]) {
+    const std::string text = line.get<std::string>();
+    sawScanning = sawScanning || text.rfind("Scanning ", 0) == 0;
+    sawFolderCount = sawFolderCount || text.find(" of 2 · ") != std::string::npos;
+    sawMatching = sawMatching || text.rfind("Matching ", 0) == 0;
+  }
+  EXPECT_TRUE(sawScanning);
+  EXPECT_TRUE(sawFolderCount);
+  EXPECT_TRUE(sawMatching);
+}

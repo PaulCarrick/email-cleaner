@@ -12,7 +12,8 @@ namespace email_cleaner {
 
 namespace {
 
-constexpr std::size_t fetchBatchSize = 100;
+// Small batches keep progress reports steady; each batch is one round trip.
+constexpr std::size_t fetchBatchSize = 25;
 // Only the start of each message body is read while scanning; attachments usually come later.
 constexpr const char* scanFetchItems = "(UID FLAGS INTERNALDATE BODY.PEEK[HEADER] BODY.PEEK[TEXT]<0.65536>)";
 // Gmail shows one message under every label it has; X-GM-MSGID identifies the stored message.
@@ -318,6 +319,7 @@ std::vector<EmailMessage> ImapMailProvider::listMatchingMessages(const MailFolde
       const std::size_t end = std::min(begin + fetchBatchSize, uniqueIdentifiers.size());
       for (const auto& fetched : fetchMessages(joinUniqueIdentifiers(uniqueIdentifiers, begin, end), fetchItems)) {
         messages.push_back(toEmailMessage(fetched, folder, validity));
+        reportProgress(messages.back(), messages.size(), uniqueIdentifiers.size());
       }
     }
     return messages;
