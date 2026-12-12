@@ -19,12 +19,14 @@ std::string describeCleanupReason(CleanupReason reason) {
 }
 
 MessageMover::MessageMover(std::map<std::string, MailProvider*> providersByAccount, std::string masterAccountName,
-                           std::string duplicatesFolderName, MoveJournal& journal, std::string runIdentifier)
+                           std::string duplicatesFolderName, MoveJournal& journal, std::string runIdentifier,
+                           bool duplicatesInMaster)
   : providersByAccount(std::move(providersByAccount)),
     masterAccountName(std::move(masterAccountName)),
     duplicatesFolderName(std::move(duplicatesFolderName)),
     journal(journal),
-    runIdentifier(std::move(runIdentifier)) {}
+    runIdentifier(std::move(runIdentifier)),
+    duplicatesInMaster(duplicatesInMaster) {}
 
 MailProvider& MessageMover::providerFor(const std::string& accountName) const {
   const auto iterator = providersByAccount.find(accountName);
@@ -34,25 +36,25 @@ MailProvider& MessageMover::providerFor(const std::string& accountName) const {
   return *iterator->second;
 }
 
-const MailFolder& MessageMover::duplicatesFolder() {
-  if (!cachedDuplicatesFolder) {
-    // An existing folder at any depth (such as "Cleanup/Duplicates") is used as it is; a name
-    // without a "/" that does not exist yet is created at the top level.
-    MailProvider& master = providerFor(masterAccountName);
-    for (const auto& folder : master.listFolders()) {
-      if (toLowerCase(folder.displayPath) == toLowerCase(duplicatesFolderName)) {
-        cachedDuplicatesFolder = std::make_unique<MailFolder>(folder);
-      }
-    }
-    if (!cachedDuplicatesFolder) {
-      if (duplicatesFolderName.find('/') != std::string::npos) {
-        throw std::runtime_error("The duplicates folder \"" + duplicatesFolderName + "\" does not exist in \"" +
-                                 masterAccountName + "\". Create it in your mail app or choose another folder.");
-      }
-      cachedDuplicatesFolder = std::make_unique<MailFolder>(master.ensureTopLevelFolder(duplicatesFolderName));
+const MailFolder& MessageMover::duplicatesFolder(const std::string& accountName) {
+  const auto cached = duplicatesFolderByAccount.find(accountName);
+  if (cached != duplicatesFolderByAccount.end()) {
+    return cached->second;
+  }
+  // An existing folder at any depth (such as "Cleanup/Duplicates") is used as it is; a name
+  // without a "/" that does not exist yet is created at the top level.
+  MailProvider& provider = providerFor(accountName);
+  for (const auto& folder : provider.listFolders()) {
+    if (toLowerCase(folder.displayPath) == toLowerCase(duplicatesFolderName)) {
+      return duplicatesFolderByAccount.emplace(accountName, folder).first->second;
     }
   }
-  return *cachedDuplicatesFolder;
+  if (duplicatesFolderName.find('/') != std::string::npos) {
+    throw std::runtime_error("The duplicates folder \"" + duplicatesFolderName + "\" does not exist in \"" +
+                             accountName + "\". Create it in your mail app or choose another folder.");
+  }
+  return duplicatesFolderByAccount.emplace(accountName, provider.ensureTopLevelFolder(duplicatesFolderName))
+    .first->second;
 }
 
 void MessageMover::applyRule(const CleanupAction& action) {
@@ -109,8 +111,10 @@ void MessageMover::moveToDuplicates(const CleanupAction& action) {
     return;
   }
   const EmailMessage& message = action.message;
-  MailProvider& master = providerFor(masterAccountName);
-  const MailFolder& destination = duplicatesFolder();
+  // Each account keeps its own duplicates when the folder is not in the master account.
+  const std::string destinationAccount = duplicatesInMaster ? masterAccountName : message.accountName;
+  MailProvider& master = providerFor(destinationAccount);
+  const MailFolder& destination = duplicatesFolder(destinationAccount);
 
   MoveRecord record;
   record.recordIdentifier = runIdentifier + "-" + std::to_string(++moveCounter);
@@ -125,10 +129,10 @@ void MessageMover::moveToDuplicates(const CleanupAction& action) {
   record.sourceFolderIdentifier = message.folderIdentifier;
   record.sourceFolderPath = message.folderPath;
   record.sourceMessageIdentifier = message.identifier;
-  record.destinationAccount = masterAccountName;
+  record.destinationAccount = destinationAccount;
   record.destinationFolderIdentifier = destination.identifier;
 
-  if (message.accountName == masterAccountName) {
+  if (message.accountName == destinationAccount) {
     record.destinationMessageIdentifier = master.moveMessage(message.identifier, destination);
     journal.recordMove(record);
     return;

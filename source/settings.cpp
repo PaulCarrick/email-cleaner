@@ -107,6 +107,7 @@ Settings parseSettings(const std::string& jsonText) {
       settings.accounts.push_back(std::move(account));
     }
     settings.duplicatesFolderName = document.value("duplicatesFolderName", std::string("Duplicates"));
+    settings.duplicatesInMasterAccount = document.value("duplicatesInMasterAccount", true);
     settings.excludedFolders = document.value("excludedFolders", defaultExcludedFolders);
     settings.protectedSenders = document.value("protectedSenders", std::vector<std::string>{});
     settings.verificationCodeMaximumAgeDays = document.value("verificationCodeMaximumAgeDays", 7);

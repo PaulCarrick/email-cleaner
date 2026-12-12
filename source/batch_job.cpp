@@ -255,7 +255,7 @@ void BatchJob::connect() {
   log("Oldest mail: " + oldestText + ". Working back from today one " + describeWindowSize(windowSize) + " at a time.");
   journal = std::make_unique<MoveJournal>(settings.moveLogPath);
   mover = std::make_unique<MessageMover>(providersByAccount, settings.masterAccount, settings.duplicatesFolderName,
-                                         *journal, runIdentifier);
+                                         *journal, runIdentifier, settings.duplicatesInMasterAccount);
 }
 
 std::vector<EmailMessage> BatchJob::scanWindow(const DateWindow& window) {

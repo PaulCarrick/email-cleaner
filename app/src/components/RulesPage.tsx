@@ -216,9 +216,20 @@ function DuplicatesFolderField(props: { settings: Settings; onChange: (settings:
           </button>
         )}
       </div>
+      <label className="choice master-choice">
+        <input
+          type="checkbox"
+          checked={settings.duplicatesInMasterAccount}
+          onChange={(event) => onChange({ ...settings, duplicatesInMasterAccount: event.target.checked })}
+        />
+        On master account
+      </label>
       <div className="field-hint">
-        In the master account. Type a name to have it created at the top level, or choose an existing folder, including one inside
-        another (such as Cleanup/Duplicates).
+        {settings.duplicatesInMasterAccount
+          ? "Duplicates from every account go to this folder in the master account."
+          : "Each account moves its duplicates to this folder in that same account."}{" "}
+        Type a name to have it created at the top level, or choose an existing folder, including one inside another (such as
+        Cleanup/Duplicates{settings.duplicatesInMasterAccount ? "" : ", which then has to exist in every account"}).
         {props.hasUnsavedChanges && !folders && " Save your changes to list the folders."}
       </div>
       {error && <div className="notice danger">{error}</div>}

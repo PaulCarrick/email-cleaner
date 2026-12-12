@@ -73,6 +73,7 @@ export interface Settings {
   masterAccount: string;
   accounts: AccountSettings[];
   duplicatesFolderName: string;
+  duplicatesInMasterAccount: boolean;
   excludedFolders: string[];
   protectedSenders: string[];
   verificationCodeMaximumAgeDays: number;
@@ -168,6 +169,7 @@ export function createDefaultSettings(): Settings {
     masterAccount: "",
     accounts: [],
     duplicatesFolderName: "Duplicates",
+    duplicatesInMasterAccount: true,
     excludedFolders: [...defaultExcludedFolders],
     protectedSenders: [],
     verificationCodeMaximumAgeDays: 7,

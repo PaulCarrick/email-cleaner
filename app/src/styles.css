@@ -552,3 +552,4 @@ code { font-family: var(--mono); }
 .test-examples { margin: 8px 0 0; padding-left: 18px; }
 .period-field { display: flex; align-items: center; gap: 10px; justify-self: end; }
 .period-field .select { width: 170px; }
+.master-choice { margin-top: 2px; }

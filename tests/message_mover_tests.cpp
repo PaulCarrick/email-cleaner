@@ -92,3 +92,26 @@ TEST(MessageMoverTests, RestoreFailsWhenMessageWasRemoved) {
   EXPECT_THROW(fixture.mover.restore(pending.front()), std::runtime_error);
   EXPECT_EQ(fixture.journal.pendingMoves("run").size(), 1u);
 }
+
+TEST(MessageMoverTests, EachAccountKeepsItsOwnDuplicatesWhenNotInMaster) {
+  FakeMailProvider master("master");
+  FakeMailProvider other("other");
+  const auto journalPath = std::filesystem::temp_directory_path() / "email-cleaner-mover-own-account.jsonl";
+  std::filesystem::remove(journalPath);
+  email_cleaner::MoveJournal journal(journalPath);
+  email_cleaner::MessageMover mover({{"master", &master}, {"other", &other}}, "master", "Duplicates", journal, "run",
+                                    false);
+  const auto identifier = other.addMessage("INBOX", "raw");
+  auto message = makeMessage(identifier, "other", "2026-01-01T00:00:00Z");
+  mover.moveToDuplicates({message, email_cleaner::CleanupReason::Duplicate, "master", "kept"});
+  EXPECT_EQ(other.countIn("Duplicates"), 1u);
+  EXPECT_EQ(other.countIn("Deleted Items"), 0u);
+  EXPECT_EQ(master.countIn("Duplicates"), 0u);
+
+  const auto pending = journal.pendingMoves("run");
+  ASSERT_EQ(pending.size(), 1u);
+  EXPECT_EQ(pending[0].destinationAccount, "other");
+  mover.restore(pending[0]);
+  EXPECT_EQ(other.countIn("INBOX"), 1u);
+  std::filesystem::remove(journalPath);
+}
