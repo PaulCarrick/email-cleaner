@@ -1,9 +1,9 @@
 # Builds and tests the engine, then packages the app: a Windows installer (NSIS .exe and .msi)
 # and a Mac disk image. The installers are attached to each run as downloadable artifacts.
 #
-# Google sign-in is built in only when the repository has the secrets
-# EMAIL_CLEANER_GOOGLE_CLIENT_ID and EMAIL_CLEANER_GOOGLE_CLIENT_SECRET (Settings > Secrets and
-# variables > Actions). Without them the app still builds, and Gmail uses an app password.
+# Sign in with Google is built in from the repository secrets EMAIL_CLEANER_GOOGLE_CLIENT_ID and
+# EMAIL_CLEANER_GOOGLE_CLIENT_SECRET (Settings > Secrets and variables > Actions). A build without
+# them fails, except for pull requests from forks, which GitHub never gives secrets to.
 name: Build
 
 on:
@@ -29,6 +29,15 @@ jobs:
       VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}\vcpkg-cache,readwrite
     steps:
       - uses: actions/checkout@v4
+
+      - name: Check that Sign in with Google is built in
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        shell: bash
+        run: |
+          if [ -z "$EMAIL_CLEANER_GOOGLE_CLIENT_ID" ] || [ -z "$EMAIL_CLEANER_GOOGLE_CLIENT_SECRET" ]; then
+            echo "::error::Add the repository secrets EMAIL_CLEANER_GOOGLE_CLIENT_ID and EMAIL_CLEANER_GOOGLE_CLIENT_SECRET (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
 
       - name: Restore compiled libraries
         uses: actions/cache@v4
@@ -84,6 +93,15 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Check that Sign in with Google is built in
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        shell: bash
+        run: |
+          if [ -z "$EMAIL_CLEANER_GOOGLE_CLIENT_ID" ] || [ -z "$EMAIL_CLEANER_GOOGLE_CLIENT_SECRET" ]; then
+            echo "::error::Add the repository secrets EMAIL_CLEANER_GOOGLE_CLIENT_ID and EMAIL_CLEANER_GOOGLE_CLIENT_SECRET (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
 
       - name: Install libraries
         run: brew list openssl@3 >/dev/null 2>&1 || brew install openssl@3

@@ -164,7 +164,9 @@ which builds and tests the engine on Windows and on a Mac and attaches the insta
 the current user without asking for administrator rights) and an `.msi` for managed installs, and
 `email-cleaner-mac` holds the disk image. Open the run under **Actions** and download them from
 **Artifacts**. The installers are not code-signed yet, so Windows SmartScreen shows "Windows
-protected your PC" the first time; choose **More info**, then **Run anyway**.
+protected your PC" the first time; choose **More info**, then **Run anyway**. The workflow fails
+unless the repository secrets `EMAIL_CLEANER_GOOGLE_CLIENT_ID` and `EMAIL_CLEANER_GOOGLE_CLIENT_SECRET`
+hold the Google client (the same values as `local.cmake`), so every installer has Sign in with Google.
 
 To build on a Windows computer instead, install Visual Studio 2022 (Desktop development with C++),
 CMake, Git, Node.js, Rust and [vcpkg](https://github.com/microsoft/vcpkg), set `VCPKG_ROOT` to

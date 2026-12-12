@@ -306,7 +306,7 @@ export function findSettingsProblems(settings: Settings, googleSignInAvailable =
   }
 
   if (!googleSignInAvailable && settings.accounts.some((account) => account.provider === "gmail")) {
-    problems.push("This copy of Email Cleaner has no Google sign-in. Switch the Gmail account to an app password.");
+    problems.push("This copy of Email Cleaner was built without Sign in with Google. Install the latest Email Cleaner to sign in to Gmail.");
   }
   const ruleNames = new Set<string>();
   for (const rule of settings.rules) {
