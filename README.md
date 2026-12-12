@@ -87,13 +87,13 @@ them while the run continues.
 The service listens on `service.sock` in Email Cleaner's folder (one JSON request per line: `start`,
 `pause`, `move`, `status`, `results`, `startOver`, `shutdown`), logs to `service.log` in the same
 folder, and stops by itself after 30 idle minutes. The app starts it when needed, as a separate
-process that is not tied to the app's window, on the Mac and on Windows alike (Windows 10 version
-1803 or later, which added the local sockets it uses). Nothing is added to login items or
+process that is not tied to the app's window, on the Mac, Linux and Windows alike (Windows 10
+version 1803 or later, which added the local sockets it uses). Nothing is added to login items or
 scheduled tasks.
 
-Email Cleaner's folder is `~/.config/email-cleaner` on a Mac and `%APPDATA%\Email Cleaner` on
-Windows. In the settings file, paths starting with `~/.config/email-cleaner` mean that folder on
-either system, so one settings file works on both.
+Email Cleaner's folder is `~/.config/email-cleaner` on a Mac and on Linux, and
+`%APPDATA%\Email Cleaner` on Windows. In the settings file, paths starting with
+`~/.config/email-cleaner` mean that folder on every system, so one settings file works on all of them.
 
 ## Previewing before moving
 
@@ -132,7 +132,7 @@ account's Deleted Items and the copy in the master is moved to the master's Dele
 
 Passwords, sign-in tokens and API keys are kept in `secrets.json` in Email Cleaner's folder, never
 in the settings file. Only your user account can read or write it (on a Mac, permissions 600 in a
-folder with permissions 700; on Windows, the file and folder grant access to your account alone,
+folder with permissions 700, and the same on Linux; on Windows, the file and folder grant access to your account alone,
 with permissions inherited from elsewhere removed), the same approach command-line tools such as
 `gh` use, so Email Cleaner never asks for your password after setup. Anyone who can log in as you, or read your backups,
 could read it. Versions before this one used the macOS Keychain; their secrets are moved into the
@@ -141,7 +141,7 @@ from the Keychain.
 
 ## Settings app
 
-`app/` holds a Mac and Windows app for everything in the settings file: accounts (with the technical details
+`app/` holds a Mac, Windows and Linux app for everything in the settings file: accounts (with the technical details
 on each account's Advanced tab), cleaning rules, smart matching, and a Clean page that runs the
 engine, shows its progress, and lists past runs with an Undo button. It is a React front end in a
 Tauri shell; the C++ engine does all the mail and secrets work.
@@ -160,7 +160,7 @@ front end in a browser with sample data, which is handy for design work.
 ### Windows installer
 
 Every push and pull request runs the **Build** workflow (`.github/workflows/build.yml`) on GitHub,
-which builds and tests the engine on Windows and on a Mac and attaches the installers to the run:
+which builds and tests the engine on Windows, on a Mac and on Linux and attaches the installers to the run:
 `email-cleaner-windows` holds `Email Cleaner_<version>_x64-setup.exe` (recommended: it installs for
 the current user without asking for administrator rights) and an `.msi` for managed installs, and
 `email-cleaner-mac` holds the disk image. Open the run under **Actions** and download them from
@@ -185,10 +185,41 @@ CMake, Git, Node.js, Rust and [vcpkg](https://github.com/microsoft/vcpkg), set `
 the vcpkg folder, and run `scripts\build-app.ps1` in PowerShell. The installers end up in
 `app\src-tauri\target\release\bundle`.
 
+### Linux packages
+
+The same **Build** workflow builds the Linux app for x86_64 (most PCs) and ARM (aarch64, such as
+an Ubuntu ARM virtual machine on an Apple Silicon Mac), then installs and starts each package on
+Debian 12, Ubuntu 22.04 and 24.04 and Fedora 41 before the run passes. `email-cleaner-linux-x86_64` and
+`email-cleaner-linux-aarch64` each hold:
+
+- `email-cleaner_amd64.deb` or `email-cleaner_arm64.deb`, for Debian, Ubuntu and their relatives
+  (Linux Mint, Pop!_OS ...): `sudo apt install ./email-cleaner_amd64.deb`, or double-click it.
+- `email-cleaner.x86_64.rpm` or `email-cleaner.aarch64.rpm`, for Fedora:
+  `sudo dnf install ./email-cleaner.x86_64.rpm`.
+- `Email-Cleaner-x86_64.AppImage` or `Email-Cleaner-aarch64.AppImage`, for any other desktop Linux
+  (openSUSE, Arch ...), with no install: make it executable (`chmod +x`, or Properties >
+  Permissions) and double-click it.
+
+The packages add Email Cleaner to the applications menu (under Office). They need a desktop, so
+they do not run on server systems such as Alpine or Amazon Linux. RHEL, AlmaLinux and Rocky 9 are
+not supported either: they lack the WebKitGTK 4.1 web view the app's window is drawn with, and
+their system libraries are older than the AppImage's. Google sign-in opens the
+default browser, as on the Mac and Windows.
+
+To build them yourself on a Mac or Linux computer with Docker, run
+`packaging/linux/build-in-container.sh` in a Debian 12 container (it builds for the computer's own
+processor; see the comment at its top). The packages end up in `dist/`.
+`packaging/linux/test-package.sh` is the install-and-start test the workflow runs.
+
+To build directly on Debian or Ubuntu instead, install `build-essential cmake libcurl4-openssl-dev
+libssl-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev`, Node.js and
+Rust, and run `scripts/build-app.sh`.
+
 ## Building
 
 Requires CMake 3.24 or newer, a C++20 compiler, libcurl, OpenSSL 3 and iconv. On Windows, vcpkg
-supplies the libraries listed in `vcpkg.json` (see `scripts\build-app.ps1`). On a Mac:
+supplies the libraries listed in `vcpkg.json` (see `scripts\build-app.ps1`). On Debian or Ubuntu,
+`sudo apt install build-essential cmake libcurl4-openssl-dev libssl-dev`. On a Mac:
 
 ```bash
 brew install cmake openssl@3

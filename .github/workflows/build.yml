@@ -1,5 +1,7 @@
-# Builds and tests the engine, then packages the app: a Windows installer (NSIS .exe and .msi)
-# and a Mac disk image. The installers are attached to each run as downloadable artifacts.
+# Builds and tests the engine, then packages the app: a Windows installer (NSIS .exe and .msi),
+# a Mac disk image, and Linux packages (.deb, .rpm and AppImage, for x86_64 and ARM) that are
+# installed and started on several Linux systems. The installers are attached to each run as
+# downloadable artifacts.
 #
 # Signing (docs/signing.md) is switched on by repository secrets. Until they are added, or for
 # pull requests from forks, the installers are built unsigned and the run notes it with a warning.
@@ -237,3 +239,58 @@ jobs:
           name: email-cleaner-mac
           path: app/src-tauri/target/release/bundle/dmg/*.dmg
           if-no-files-found: error
+
+  linux:
+    name: Linux packages (${{ matrix.processor }})
+    strategy:
+      matrix:
+        processor: [x86_64, aarch64]
+    runs-on: ${{ matrix.processor == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # Built in Debian 12, whose older libraries let the packages run on newer systems too.
+      - name: Build the engine and the packages
+        run: |
+          mkdir -p dist
+          docker run --rm -e EMAIL_CLEANER_GOOGLE_CLIENT_ID -e EMAIL_CLEANER_GOOGLE_CLIENT_SECRET \
+            -v "$PWD:/source:ro" -v "$PWD/dist:/out" debian:12 \
+            sh /source/packaging/linux/build-in-container.sh
+          ls -la dist
+
+      - name: Upload the packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: email-cleaner-linux-${{ matrix.processor }}
+          path: dist/*
+          if-no-files-found: error
+
+  linux-test:
+    name: Linux on ${{ matrix.image }} (${{ matrix.processor }}, ${{ matrix.kind }})
+    needs: linux
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { processor: x86_64, image: "debian:12", kind: deb, file: email-cleaner_amd64.deb }
+          - { processor: x86_64, image: "ubuntu:22.04", kind: deb, file: email-cleaner_amd64.deb }
+          - { processor: x86_64, image: "ubuntu:24.04", kind: deb, file: email-cleaner_amd64.deb }
+          - { processor: x86_64, image: "fedora:41", kind: rpm, file: email-cleaner.x86_64.rpm }
+          - { processor: x86_64, image: "ubuntu:24.04", kind: AppImage, file: Email-Cleaner-x86_64.AppImage }
+          - { processor: aarch64, image: "ubuntu:24.04", kind: deb, file: email-cleaner_arm64.deb }
+          - { processor: aarch64, image: "debian:12", kind: deb, file: email-cleaner_arm64.deb }
+          - { processor: aarch64, image: "fedora:41", kind: rpm, file: email-cleaner.aarch64.rpm }
+          - { processor: aarch64, image: "ubuntu:24.04", kind: AppImage, file: Email-Cleaner-aarch64.AppImage }
+    runs-on: ${{ matrix.processor == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: email-cleaner-linux-${{ matrix.processor }}
+          path: dist
+
+      - name: Install and start it
+        run: |
+          docker run --rm -v "$PWD/dist:/dist:ro" -v "$PWD/packaging/linux:/packaging:ro" ${{ matrix.image }} \
+            sh /packaging/test-package.sh /dist/${{ matrix.file }}
