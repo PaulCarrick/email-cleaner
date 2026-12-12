@@ -31,6 +31,7 @@ BatchJob::BatchJob(Settings settings, BatchMode mode, ProviderFactory providerFa
     providerFactory(std::move(providerFactory)),
     httpClient(httpClient),
     processedRanges(processedRangesPath(this->settings)),
+    ignoreList(ignoreListPath(this->settings)),
     windowSize(parseWindowSize(this->settings.batchWindow)),
     currentTime(currentTime),
     runIdentifier(formatIsoTimestamp(currentTime)) {}
@@ -100,6 +101,25 @@ void BatchJob::setState(const std::string& newState) {
   if (newState == "finished" || newState == "paused" || newState == "failed") {
     progress.phase.clear();
   }
+}
+
+bool BatchJob::setIgnored(std::size_t entryIndex, bool ignored) {
+  std::lock_guard lock(mutex);
+  if (entryIndex >= entries.size()) {
+    return false;
+  }
+  Entry& entry = entries[entryIndex];
+  if (entry.status != (ignored ? "found" : "ignored")) {
+    return entry.status == (ignored ? "ignored" : "found");  // Already as asked.
+  }
+  if (ignored) {
+    ignoreList.ignore(entry.kind, entry.messageKeys);
+    entry.status = "ignored";
+  } else {
+    ignoreList.stopIgnoring(entry.kind, entry.messageKeys);
+    entry.status = "found";
+  }
+  return true;
 }
 
 void BatchJob::requestPause() {
@@ -398,8 +418,14 @@ void BatchJob::run() {
       const auto messages = scanWindow(window);
       setPhase("matching");
       log("Matching " + std::to_string(messages.size()) + " messages from " + windowLabel(window) + "…");
-      const auto actions = MailboxCleaner::mergeActions(
-        duplicateFinder.findDuplicates(messages), verificationDetector.findOldVerificationCodes(messages, currentTime));
+      std::vector<CleanupAction> actions;
+      {
+        std::lock_guard lock(mutex);  // The ignore list changes when the user ticks Ignore.
+        actions = ignoreList.removeIgnored(
+          MailboxCleaner::mergeActions(duplicateFinder.findDuplicates(messages),
+                                       verificationDetector.findOldVerificationCodes(messages, currentTime)),
+          messages);
+      }
       auto windowEntries = buildPreviewEntries(actions, messages, settings);
 
       const std::size_t windowIndex = scannedWindows.size();
@@ -414,7 +440,8 @@ void BatchJob::run() {
           foundActions.push_back(std::move(action));
         }
         for (auto& previewEntry : windowEntries) {
-          Entry entry{previewEntry.kind, std::move(previewEntry.details), windowLabel(window), "found", {}};
+          Entry entry{previewEntry.kind, std::move(previewEntry.details), windowLabel(window), "found", {},
+                      std::move(previewEntry.messageKeys)};
           for (const std::size_t actionIndex : previewEntry.actionIndexes) {
             entry.actionIndexes.push_back(actionOffset + actionIndex);
           }
@@ -449,7 +476,9 @@ nlohmann::json BatchJob::status() const {
   std::size_t duplicateGroups = 0;
   std::size_t verificationCodes = 0;
   std::size_t waitingToMove = 0;
+  std::size_t ignoredCount = 0;
   for (const auto& entry : entries) {
+    ignoredCount += entry.status == "ignored" ? 1 : 0;
     (entry.kind == "duplicate" ? duplicateGroups : verificationCodes)++;
     if (entry.status == "found") {
       waitingToMove += entry.actionIndexes.size();
@@ -475,6 +504,7 @@ nlohmann::json BatchJob::status() const {
     {"duplicateGroups", duplicateGroups},
     {"verificationCodes", verificationCodes},
     {"waitingToMove", waitingToMove},
+    {"ignoredCount", ignoredCount},
     {"movedCount", movedCount},
     {"failedCount", failedCount},
     {"progress",

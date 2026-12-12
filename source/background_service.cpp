@@ -135,6 +135,14 @@ nlohmann::json BackgroundService::handleRequest(const nlohmann::json& request) {
       }
       return {{"ok", true}};
     }
+    if (command == "ignore") {
+      if (!job) {
+        return {{"ok", false}, {"error", "There is no run to change."}};
+      }
+      const bool changed = job->setIgnored(request.value("index", std::size_t{0}), request.value("ignored", true));
+      return changed ? nlohmann::json{{"ok", true}}
+                     : nlohmann::json{{"ok", false}, {"error", "This match was already moved and can't be ignored."}};
+    }
     if (command == "startOver") {
       if (job && job->isBusy()) {
         return {{"ok", false}, {"error", "Pause the run before starting over."}};

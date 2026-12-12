@@ -52,6 +52,9 @@ them while the run continues.
   every run. A period with a failed move is checked again next time.
 - **Preview** lists what it finds without moving it. **Move** moves everything found so far, and
   those periods count as cleaned.
+- **Ignore**, under each result in a preview, leaves that match out of Move and records it in
+  `ignored-matches.json` (by account and Message-ID), so those emails are never treated as
+  duplicates again and an ignored verification code is never moved. Unticking it undoes that.
 - **Pause** stops after the current period; the next run continues from there.
 - **Start over** forgets which periods were cleaned.
 

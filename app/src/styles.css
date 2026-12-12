@@ -510,3 +510,6 @@ code { font-family: var(--mono); }
 .match-percent { flex: none; font-size: 13px; font-weight: 700; color: var(--text-h); white-space: nowrap; }
 .preview-copy-heading { flex-wrap: nowrap; justify-content: flex-start; }
 .preview-copy-heading .preview-copy-account { flex: 1 1 auto; min-width: 0; }
+.ignore-row { display: flex; align-items: center; gap: 8px; padding: 2px 6px 6px; font-size: 13px; color: var(--text-h); cursor: pointer; }
+.ignore-row input { accent-color: var(--accent); width: 16px; height: 16px; }
+.run-stats { grid-template-columns: repeat(6, 1fr); }

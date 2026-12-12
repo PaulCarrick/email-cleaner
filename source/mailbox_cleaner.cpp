@@ -7,6 +7,7 @@
 
 #include "email_cleaner/cleanup_preview.hpp"
 #include "email_cleaner/duplicate_finder.hpp"
+#include "email_cleaner/ignore_list.hpp"
 #include "email_cleaner/gemini_content_judge.hpp"
 #include "email_cleaner/http_client.hpp"
 #include "email_cleaner/message_mover.hpp"
@@ -107,8 +108,10 @@ MailboxCleaner::ScanResult MailboxCleaner::scan(const HttpClient& httpClient,
   const VerificationCodeDetector verificationDetector(
     settings.verificationPhrases, std::chrono::days(settings.verificationCodeMaximumAgeDays), contentJudge.get());
   const auto currentTime = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
-  result.actions = mergeActions(duplicateFinder.findDuplicates(result.messages),
-                                verificationDetector.findOldVerificationCodes(result.messages, currentTime));
+  result.actions = IgnoreList(ignoreListPath(settings))
+                     .removeIgnored(mergeActions(duplicateFinder.findDuplicates(result.messages),
+                                                 verificationDetector.findOldVerificationCodes(result.messages, currentTime)),
+                                    result.messages);
   return result;
 }
 

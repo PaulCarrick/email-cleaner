@@ -15,6 +15,7 @@
 #include "email_cleaner/cleanup_preview.hpp"
 #include "email_cleaner/content_judge.hpp"
 #include "email_cleaner/http_client.hpp"
+#include "email_cleaner/ignore_list.hpp"
 #include "email_cleaner/message_mover.hpp"
 #include "email_cleaner/move_journal.hpp"
 #include "email_cleaner/date_windows.hpp"
@@ -51,6 +52,10 @@ public:
   // Adds a line to the run's log, such as sign-in instructions printed while connecting.
   void appendLog(const std::string& line) { log(line); }
 
+  // Marks a found entry as ignored (left out of Move, and never a match again) or undoes that.
+  // Returns false when the entry cannot be changed, for example because it was already moved.
+  bool setIgnored(std::size_t entryIndex, bool ignored);
+
   void requestPause();
   void requestMoveFound();
   bool isBusy() const;
@@ -63,8 +68,9 @@ private:
     std::string kind;
     nlohmann::json details;
     std::string windowLabel;
-    std::string status;  // "found", "moved", "partlyMoved" or "failed"
+    std::string status;  // "found", "ignored", "moving", "moved", "partlyMoved" or "failed"
     std::vector<std::size_t> actionIndexes;  // into foundActions
+    std::vector<std::string> messageKeys;
   };
 
   // What the run is doing right now, shown live in the app.
@@ -103,6 +109,7 @@ private:
   std::unique_ptr<MoveJournal> journal;
   std::unique_ptr<MessageMover> mover;
   ProcessedRanges processedRanges;
+  IgnoreList ignoreList;
   WindowSize windowSize;
   std::chrono::sys_seconds currentTime;
   std::string runIdentifier;
