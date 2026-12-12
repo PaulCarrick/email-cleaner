@@ -83,9 +83,16 @@ them while the run continues.
 - **Pause** stops after the current period; the next run continues from there.
 - **Start over** forgets which periods were cleaned.
 
-The service listens on `~/.config/email-cleaner/service.sock` (one JSON request per line: `start`,
+The service listens on `service.sock` in Email Cleaner's folder (one JSON request per line: `start`,
 `pause`, `move`, `status`, `results`, `startOver`, `shutdown`), logs to `service.log` in the same
-folder, and stops by itself after 30 idle minutes. The app starts it when needed.
+folder, and stops by itself after 30 idle minutes. The app starts it when needed, as a separate
+process that is not tied to the app's window, on the Mac and on Windows alike (Windows 10 version
+1803 or later, which added the local sockets it uses). Nothing is added to login items or
+scheduled tasks.
+
+Email Cleaner's folder is `~/.config/email-cleaner` on a Mac and `%APPDATA%\Email Cleaner` on
+Windows. In the settings file, paths starting with `~/.config/email-cleaner` mean that folder on
+either system, so one settings file works on both.
 
 ## Previewing before moving
 
@@ -122,17 +129,18 @@ account's Deleted Items and the copy in the master is moved to the master's Dele
 
 ## Secrets
 
-Passwords, sign-in tokens and API keys are kept in `~/.config/email-cleaner/secrets.json`, never in
-the settings file. Only your Mac user account can read or write it (permissions 600, in a folder
-with permissions 700), the same approach command-line tools such as `gh` use, so Email Cleaner
-never asks for your Mac password after setup. Anyone who can log in as you, or read your backups,
+Passwords, sign-in tokens and API keys are kept in `secrets.json` in Email Cleaner's folder, never
+in the settings file. Only your user account can read or write it (on a Mac, permissions 600 in a
+folder with permissions 700; on Windows, the file and folder grant access to your account alone,
+with permissions inherited from elsewhere removed), the same approach command-line tools such as
+`gh` use, so Email Cleaner never asks for your password after setup. Anyone who can log in as you, or read your backups,
 could read it. Versions before this one used the macOS Keychain; their secrets are moved into the
 file the first time the app opens (macOS asks to allow access one last time) and then removed
 from the Keychain.
 
 ## Settings app
 
-`app/` holds a Mac app for everything in the settings file: accounts (with the technical details
+`app/` holds a Mac and Windows app for everything in the settings file: accounts (with the technical details
 on each account's Advanced tab), cleaning rules, smart matching, and a Clean page that runs the
 engine, shows its progress, and lists past runs with an Undo button. It is a React front end in a
 Tauri shell; the C++ engine does all the mail and secrets work.
@@ -148,9 +156,25 @@ npx tauri build --bundles app   # build "Email Cleaner.app"
 Building the app needs Node.js and Rust (`brew install node rust`). `npm run dev` alone opens the
 front end in a browser with sample data, which is handy for design work.
 
+### Windows installer
+
+Every push and pull request runs the **Build** workflow (`.github/workflows/build.yml`) on GitHub,
+which builds and tests the engine on Windows and on a Mac and attaches the installers to the run:
+`email-cleaner-windows` holds `Email Cleaner_<version>_x64-setup.exe` (recommended: it installs for
+the current user without asking for administrator rights) and an `.msi` for managed installs, and
+`email-cleaner-mac` holds the disk image. Open the run under **Actions** and download them from
+**Artifacts**. The installers are not code-signed yet, so Windows SmartScreen shows "Windows
+protected your PC" the first time; choose **More info**, then **Run anyway**.
+
+To build on a Windows computer instead, install Visual Studio 2022 (Desktop development with C++),
+CMake, Git, Node.js, Rust and [vcpkg](https://github.com/microsoft/vcpkg), set `VCPKG_ROOT` to
+the vcpkg folder, and run `scripts\build-app.ps1` in PowerShell. The installers end up in
+`app\src-tauri\target\release\bundle`.
+
 ## Building
 
-Requires CMake 3.24 or newer, a C++20 compiler, libcurl, OpenSSL 3 and iconv. On a Mac:
+Requires CMake 3.24 or newer, a C++20 compiler, libcurl, OpenSSL 3 and iconv. On Windows, vcpkg
+supplies the libraries listed in `vcpkg.json` (see `scripts\build-app.ps1`). On a Mac:
 
 ```bash
 brew install cmake openssl@3

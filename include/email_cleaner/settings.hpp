@@ -112,7 +112,8 @@ Settings loadSettingsFromFile(const std::filesystem::path& settingsPath);
 // Parses and validates settings from JSON text. Throws std::runtime_error on invalid input.
 Settings parseSettings(const std::string& jsonText);
 
-// Expands a leading "~" to the HOME directory.
+// Expands a leading "~" to the home folder. "~/.config/email-cleaner" is Email Cleaner's own
+// folder (see applicationDataDirectory), which on Windows is %APPDATA%\Email Cleaner.
 std::filesystem::path expandHomeDirectory(const std::string& path);
 
 }  // namespace email_cleaner

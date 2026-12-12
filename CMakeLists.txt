@@ -5,6 +5,9 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+# On Windows the engine is one self-contained .exe (static runtime and libraries from vcpkg's
+# x64-windows-static triplet), so the installer only has to carry that file.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 include(FetchContent)
 
@@ -63,16 +66,30 @@ add_library(email_cleaner_core
   source/date_windows.cpp
   source/batch_job.cpp
   source/background_service.cpp
+  source/platform.cpp
+  source/socket_support.cpp
 )
 target_include_directories(email_cleaner_core PUBLIC include ${CMAKE_BINARY_DIR}/generated)
 target_link_libraries(email_cleaner_core PUBLIC nlohmann_json::nlohmann_json CURL::libcurl OpenSSL::SSL Iconv::Iconv)
 if(APPLE)
   target_link_libraries(email_cleaner_core PUBLIC "-framework Security" "-framework CoreFoundation")
 endif()
-target_compile_options(email_cleaner_core PRIVATE -Wall -Wextra -Wpedantic)
+if(WIN32)
+  target_compile_definitions(email_cleaner_core PUBLIC WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 UNICODE _UNICODE)
+  target_link_libraries(email_cleaner_core PUBLIC ws2_32 crypt32 shell32 ole32 advapi32)
+endif()
+if(MSVC)
+  target_compile_options(email_cleaner_core PUBLIC /utf-8 /permissive- /Zc:__cplusplus)
+  target_compile_options(email_cleaner_core PRIVATE /W3)
+else()
+  target_compile_options(email_cleaner_core PRIVATE -Wall -Wextra -Wpedantic)
+endif()
 
 add_executable(email-cleaner source/main.cpp)
 target_link_libraries(email-cleaner PRIVATE email_cleaner_core)
+if(WIN32)
+  target_sources(email-cleaner PRIVATE packaging/windows/email-cleaner.manifest)
+endif()
 
 option(EMAIL_CLEANER_BUILD_TESTS "Build unit tests" ON)
 if(EMAIL_CLEANER_BUILD_TESTS)
@@ -82,6 +99,7 @@ if(EMAIL_CLEANER_BUILD_TESTS)
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
   )
   set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
+  set(gtest_force_shared_crt OFF CACHE BOOL "" FORCE)
   FetchContent_MakeAvailable(googletest)
   enable_testing()
   add_executable(email_cleaner_tests
@@ -106,6 +124,9 @@ if(EMAIL_CLEANER_BUILD_TESTS)
     tests/secret_store_tests.cpp
   )
   target_link_libraries(email_cleaner_tests PRIVATE email_cleaner_core GTest::gtest_main)
+  if(WIN32)
+    target_sources(email_cleaner_tests PRIVATE packaging/windows/email-cleaner.manifest)
+  endif()
   include(GoogleTest)
   gtest_discover_tests(email_cleaner_tests)
 endif()

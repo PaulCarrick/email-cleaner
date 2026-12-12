@@ -6,15 +6,19 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const appDirectory = join(dirname(fileURLToPath(import.meta.url)), "..");
-const engineBuild = join(appDirectory, "..", "build", "email-cleaner");
-if (!existsSync(engineBuild)) {
-  console.error(`Build the engine first (cmake --build build). Not found: ${engineBuild}`);
+const extension = process.platform === "win32" ? ".exe" : "";
+const buildDirectory = join(appDirectory, "..", "build");
+// Visual Studio builds put the program in a folder named for the configuration.
+const candidates = [join(buildDirectory, `email-cleaner${extension}`), join(buildDirectory, "Release", `email-cleaner${extension}`)];
+const engineBuild = candidates.find((candidate) => existsSync(candidate));
+if (!engineBuild) {
+  console.error(`Build the engine first (cmake --build build --config Release). Not found: ${candidates.join(" or ")}`);
   process.exit(1);
 }
 const targetTriple = execSync("rustc -vV").toString().match(/host: (\S+)/)[1];
 const destinationDirectory = join(appDirectory, "src-tauri", "binaries");
 mkdirSync(destinationDirectory, { recursive: true });
-const destination = join(destinationDirectory, `email-cleaner-${targetTriple}`);
+const destination = join(destinationDirectory, `email-cleaner-${targetTriple}${extension}`);
 copyFileSync(engineBuild, destination);
 chmodSync(destination, 0o755);
 console.log(`Copied the engine to ${destination}`);

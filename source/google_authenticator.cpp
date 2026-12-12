@@ -1,12 +1,5 @@
 #include "email_cleaner/google_authenticator.hpp"
 
-#include <arpa/inet.h>
-#include <netinet/in.h>
-#include <spawn.h>
-#include <sys/select.h>
-#include <sys/socket.h>
-#include <unistd.h>
-
 #include <chrono>
 #include <iostream>
 #include <stdexcept>
@@ -16,10 +9,10 @@
 #include <openssl/sha.h>
 
 #include "email_cleaner/built_in_credentials.hpp"
+#include "email_cleaner/platform.hpp"
 #include "email_cleaner/secret_store.hpp"
+#include "email_cleaner/socket_support.hpp"
 #include "email_cleaner/text_utilities.hpp"
-
-extern char** environ;
 
 namespace email_cleaner {
 
@@ -70,20 +63,6 @@ std::string decodePercentEncoding(const std::string& text) {
   return decoded;
 }
 
-// Opens a URL in the default browser without going through a shell.
-void openInBrowser(const std::string& url) {
-#ifdef __APPLE__
-  const char* program = "open";
-#else
-  const char* program = "xdg-open";
-#endif
-  std::string programName = program;
-  std::string argument = url;
-  char* arguments[] = {programName.data(), argument.data(), nullptr};
-  pid_t processIdentifier = 0;
-  posix_spawnp(&processIdentifier, program, nullptr, nullptr, arguments, environ);
-}
-
 const char* successPage =
   "<!doctype html><html><head><meta charset=\"utf-8\"><title>Email Cleaner</title></head>"
   "<body style=\"font-family:system-ui;display:grid;place-items:center;height:100vh;margin:0;color:#08060d\">"
@@ -112,8 +91,8 @@ std::map<std::string, std::string> parseQueryString(const std::string& query) {
 }
 
 LoopbackReceiver::LoopbackReceiver() {
-  socketDescriptor = ::socket(AF_INET, SOCK_STREAM, 0);
-  if (socketDescriptor < 0) {
+  socketDescriptor = openSocket(AF_INET, SOCK_STREAM, 0);
+  if (socketDescriptor == invalidSocket) {
     throw std::runtime_error("Cannot open a local port for sign-in");
   }
   sockaddr_in address{};
@@ -122,7 +101,7 @@ LoopbackReceiver::LoopbackReceiver() {
   address.sin_port = 0;
   if (::bind(socketDescriptor, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0 ||
       ::listen(socketDescriptor, 4) != 0) {
-    ::close(socketDescriptor);
+    closeSocket(socketDescriptor);
     throw std::runtime_error("Cannot listen on a local port for sign-in");
   }
   socklen_t length = sizeof(address);
@@ -131,9 +110,7 @@ LoopbackReceiver::LoopbackReceiver() {
 }
 
 LoopbackReceiver::~LoopbackReceiver() {
-  if (socketDescriptor >= 0) {
-    ::close(socketDescriptor);
-  }
+  closeSocket(socketDescriptor);
 }
 
 std::map<std::string, std::string> LoopbackReceiver::waitForRedirect(int timeoutSeconds) {
@@ -144,23 +121,18 @@ std::map<std::string, std::string> LoopbackReceiver::waitForRedirect(int timeout
     if (remaining <= 0) {
       throw std::runtime_error("Sign-in timed out; nothing came back from the browser");
     }
-    fd_set readable;
-    FD_ZERO(&readable);
-    FD_SET(socketDescriptor, &readable);
-    timeval timeout{static_cast<long>(remaining), 0};
-    if (::select(socketDescriptor + 1, &readable, nullptr, nullptr, &timeout) <= 0) {
+    if (!waitUntilReadable(socketDescriptor, static_cast<int>(remaining))) {
       continue;
     }
-    const int client = ::accept(socketDescriptor, nullptr, nullptr);
-    if (client < 0) {
+    const SocketHandle client = ::accept(socketDescriptor, nullptr, nullptr);
+    if (client == invalidSocket) {
       continue;
     }
-    timeval readTimeout{10, 0};
-    setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &readTimeout, sizeof(readTimeout));
+    setSocketTimeouts(client, 10);
     std::string request;
     char buffer[4096];
     while (request.find("\r\n") == std::string::npos && request.size() < 65536) {
-      const auto received = ::recv(client, buffer, sizeof(buffer), 0);
+      const auto received = ::recv(client, buffer, static_cast<int>(sizeof(buffer)), 0);
       if (received <= 0) {
         break;
       }
@@ -180,8 +152,8 @@ std::map<std::string, std::string> LoopbackReceiver::waitForRedirect(int timeout
     const std::string response = std::string(isRedirect ? "HTTP/1.1 200 OK" : "HTTP/1.1 404 Not Found") +
                                  "\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: " +
                                  std::to_string(body.size()) + "\r\nConnection: close\r\n\r\n" + body;
-    ::send(client, response.data(), response.size(), 0);
-    ::close(client);
+    ::send(client, response.data(), static_cast<int>(response.size()), 0);
+    closeSocket(client);
     if (isRedirect) {
       return parameters;
     }

@@ -55,7 +55,8 @@ void printUsage() {
                "secret-status print JSON for the settings app. serve runs the background service\n"
                "that the app uses for batch runs, window by window from today back.\n"
                "\n"
-               "  --settings PATH  Settings file (default: ~/.config/email-cleaner/settings.json)\n";
+               "  --settings PATH  Settings file (default: settings.json in ~/.config/email-cleaner,\n"
+               "                   or in %APPDATA%\\Email Cleaner on Windows)\n";
 }
 
 struct CommandLine {

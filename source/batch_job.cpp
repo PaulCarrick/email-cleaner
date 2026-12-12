@@ -9,6 +9,7 @@
 #include "email_cleaner/duplicate_finder.hpp"
 #include "email_cleaner/gemini_content_judge.hpp"
 #include "email_cleaner/mailbox_cleaner.hpp"
+#include "email_cleaner/platform.hpp"
 #include "email_cleaner/rule_engine.hpp"
 #include "email_cleaner/time_utilities.hpp"
 #include "email_cleaner/verification_code_detector.hpp"
@@ -49,8 +50,7 @@ void BatchJob::limitToPeriod(const std::string& period) {
     periodStart = windowContaining(today.start - std::chrono::days(6), WindowSize::Day).start;
   } else if (period == "month") {
     const std::time_t now = static_cast<std::time_t>(today.start.time_since_epoch().count());
-    std::tm local{};
-    localtime_r(&now, &local);
+    std::tm local = toLocalTime(now);
     local.tm_mon -= 1;
     local.tm_isdst = -1;
     periodStart = std::chrono::sys_seconds{std::chrono::seconds{std::mktime(&local)}};

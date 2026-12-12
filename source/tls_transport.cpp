@@ -1,12 +1,15 @@
 #include "email_cleaner/tls_transport.hpp"
 
-#include <netdb.h>
-#include <sys/socket.h>
-#include <sys/time.h>
-#include <unistd.h>
+#include "email_cleaner/socket_support.hpp"
+
+#ifdef _WIN32
+// Before the OpenSSL headers, which undo the names wincrypt.h defines that clash with theirs.
+#include <wincrypt.h>
+#endif
 
 #include <openssl/err.h>
 #include <openssl/ssl.h>
+#include <openssl/x509.h>
 #include <openssl/x509_vfy.h>
 
 namespace email_cleaner {
@@ -26,6 +29,38 @@ std::string describeOpenSslError() {
   return text;
 }
 
+#ifdef _WIN32
+// OpenSSL does not read the Windows certificate store, so copy its trusted roots into the context.
+void loadWindowsTrustedCertificates(SSL_CTX* context) {
+  X509_STORE* store = SSL_CTX_get_cert_store(context);
+  for (const wchar_t* storeName : {L"ROOT", L"CA"}) {
+    HCERTSTORE systemStore = CertOpenSystemStoreW(0, storeName);
+    if (systemStore == nullptr) {
+      continue;
+    }
+    PCCERT_CONTEXT certificate = nullptr;
+    while ((certificate = CertEnumCertificatesInStore(systemStore, certificate)) != nullptr) {
+      const unsigned char* encoded = certificate->pbCertEncoded;
+      X509* parsed = d2i_X509(nullptr, &encoded, static_cast<long>(certificate->cbCertEncoded));
+      if (parsed != nullptr) {
+        X509_STORE_add_cert(store, parsed);  // Duplicates are ignored.
+        X509_free(parsed);
+      }
+    }
+    CertCloseStore(systemStore, 0);
+  }
+  ERR_clear_error();
+}
+#endif
+
+std::string describeLookupError(int lookupResult) {
+#ifdef _WIN32
+  return gai_strerrorA(lookupResult);  // gai_strerror is the wide-character form when UNICODE is set.
+#else
+  return gai_strerror(lookupResult);
+#endif
+}
+
 }  // namespace
 
 TlsTransport::TlsTransport() {
@@ -35,9 +70,13 @@ TlsTransport::TlsTransport() {
   }
   SSL_CTX_set_min_proto_version(context, TLS1_2_VERSION);
   SSL_CTX_set_verify(context, SSL_VERIFY_PEER, nullptr);
+#ifdef _WIN32
+  loadWindowsTrustedCertificates(context);
+#else
   if (SSL_CTX_set_default_verify_paths(context) != 1) {
     throw std::runtime_error("Cannot load trusted certificates: " + describeOpenSslError());
   }
+#endif
 }
 
 TlsTransport::~TlsTransport() {
@@ -51,33 +90,33 @@ void TlsTransport::open(const std::string& host, int port) {
   addrinfo hints{};
   hints.ai_family = AF_UNSPEC;
   hints.ai_socktype = SOCK_STREAM;
+  initializeSockets();
   addrinfo* addresses = nullptr;
   const int lookupResult = getaddrinfo(host.c_str(), std::to_string(port).c_str(), &hints, &addresses);
   if (lookupResult != 0) {
-    throw ConnectionLostError("Cannot resolve " + host + ": " + gai_strerror(lookupResult));
+    throw ConnectionLostError("Cannot resolve " + host + ": " + describeLookupError(lookupResult));
   }
   for (addrinfo* address = addresses; address != nullptr; address = address->ai_next) {
-    socketDescriptor = ::socket(address->ai_family, address->ai_socktype, address->ai_protocol);
-    if (socketDescriptor < 0) {
+    socketDescriptor = openSocket(address->ai_family, address->ai_socktype, address->ai_protocol);
+    if (socketDescriptor == invalidSocket) {
       continue;
     }
-    if (::connect(socketDescriptor, address->ai_addr, address->ai_addrlen) == 0) {
+    if (::connect(socketDescriptor, address->ai_addr, static_cast<int>(address->ai_addrlen)) == 0) {
       break;
     }
-    ::close(socketDescriptor);
-    socketDescriptor = -1;
+    closeSocket(socketDescriptor);
+    socketDescriptor = invalidSocket;
   }
   freeaddrinfo(addresses);
-  if (socketDescriptor < 0) {
+  if (socketDescriptor == invalidSocket) {
     throw ConnectionLostError("Cannot connect to " + host + ":" + std::to_string(port));
   }
 
-  timeval timeout{socketTimeoutSeconds, 0};
-  setsockopt(socketDescriptor, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
-  setsockopt(socketDescriptor, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
+  setSocketTimeouts(socketDescriptor, socketTimeoutSeconds);
 
   connection = SSL_new(context);
-  SSL_set_fd(connection, socketDescriptor);
+  // OpenSSL takes a Winsock SOCKET as an int; its value always fits.
+  SSL_set_fd(connection, static_cast<int>(socketDescriptor));
   SSL_set_tlsext_host_name(connection, host.c_str());
   SSL_set1_host(connection, host.c_str());
   if (SSL_connect(connection) != 1) {
@@ -97,10 +136,8 @@ void TlsTransport::close() {
     SSL_free(connection);
     connection = nullptr;
   }
-  if (socketDescriptor >= 0) {
-    ::close(socketDescriptor);
-    socketDescriptor = -1;
-  }
+  closeSocket(socketDescriptor);
+  socketDescriptor = invalidSocket;
   buffer.clear();
 }
 

@@ -283,7 +283,7 @@ function AccountEditor(props: EditorProps) {
               label="Password"
               type="password"
               value={props.pendingPassword}
-              placeholder={props.hasSecret ? "•••••••• saved on this Mac" : "Enter the password"}
+              placeholder={props.hasSecret ? "•••••••• saved on this computer" : "Enter the password"}
               autoComplete="new-password"
               hint={
                 <>
@@ -296,7 +296,7 @@ function AccountEditor(props: EditorProps) {
                       <br />
                     </>
                   )}
-                  Saved in a file only your Mac user account can read, never in the settings file.
+                  Saved in a file only your user account on this computer can read, never in the settings file.
                 </>
               }
               onChange={props.onPasswordChange}
@@ -307,7 +307,7 @@ function AccountEditor(props: EditorProps) {
               <div className="sign-in-row">
                 {props.hasSecret ? <StatusPill tone="success">Signed in</StatusPill> : <StatusPill tone="neutral">Not signed in yet</StatusPill>}
                 <span className="field-hint">
-                  You sign in with {type.signInName} in your browser. The sign-in is saved on this Mac.
+                  You sign in with {type.signInName} in your browser. The sign-in is saved on this computer.
                 </span>
               </div>
             </div>

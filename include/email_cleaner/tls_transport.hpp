@@ -3,6 +3,7 @@
 #include <string>
 
 #include "email_cleaner/line_transport.hpp"
+#include "email_cleaner/socket_support.hpp"
 
 typedef struct ssl_ctx_st SSL_CTX;
 typedef struct ssl_st SSL;
@@ -29,7 +30,7 @@ private:
 
   SSL_CTX* context = nullptr;
   SSL* connection = nullptr;
-  int socketDescriptor = -1;
+  SocketHandle socketDescriptor = invalidSocket;
   std::string buffer;
 };
 
