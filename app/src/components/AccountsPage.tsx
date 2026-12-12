@@ -197,7 +197,8 @@ function AccountEditor(props: EditorProps) {
     props.onChange((current) => {
       const description = accountTypes[accountType];
       const host = accountType === "imap" ? "" : description.defaultHost;
-      const provider = accountType === "gmail" && !props.googleSignInAvailable ? "imap" : description.provider;
+      // Gmail always starts with Sign in with Google; an app password is only chosen by hand.
+      const provider = description.provider;
       return {
         ...current,
         emailAddress: emailAddress ?? current.emailAddress,
@@ -263,6 +264,13 @@ function AccountEditor(props: EditorProps) {
               }
             }}
           />
+
+          {isGmail && !props.googleSignInAvailable && !usesPassword && (
+            <p className="field-hint">
+              This copy of Email Cleaner was built without Sign in with Google, so this account can't sign in yet.
+              Install the latest Email Cleaner to sign in with Google.
+            </p>
+          )}
 
           {isGmail && props.googleSignInAvailable && (
             <div className="field">
