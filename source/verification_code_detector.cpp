@@ -37,7 +37,10 @@ std::vector<CleanupAction> VerificationCodeDetector::findOldVerificationCodes(
     if (contentJudge != nullptr && !contentJudge->isVerificationCode(message)) {
       continue;
     }
-    actions.push_back(CleanupAction{message, CleanupReason::OldVerificationCode, {}, {}});
+    CleanupAction action;
+    action.message = message;
+    action.reason = CleanupReason::OldVerificationCode;
+    actions.push_back(std::move(action));
   }
   return actions;
 }

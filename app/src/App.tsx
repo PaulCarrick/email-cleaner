@@ -183,7 +183,7 @@ export default function App() {
             hasUnsavedChanges={hasUnsavedChanges}
           />
         )}
-        {page === "rules" && <RulesPage settings={settings} onChange={setSettings} />}
+        {page === "rules" && <RulesPage settings={settings} onChange={setSettings} hasUnsavedChanges={hasUnsavedChanges} />}
         {page === "smart" && (
           <SmartMatchingPage
             settings={settings}

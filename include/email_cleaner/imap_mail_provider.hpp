@@ -45,6 +45,8 @@ public:
   std::optional<std::chrono::sys_seconds> oldestMessageTime(const MailFolder& folder) override;
   MailFolder ensureTopLevelFolder(const std::string& displayName) override;
   MailFolder deletedItemsFolder() override;
+  MailFolder archiveFolder() override;
+  MailFolder junkFolder() override;
   std::string moveMessage(const std::string& messageIdentifier, const MailFolder& destination) override;
   std::string exportRawMessage(const std::string& messageIdentifier) override;
   std::string importRawMessage(const MailFolder& destination, const std::string& rawMessage, bool isRead,
@@ -81,6 +83,9 @@ private:
   EmailMessage toEmailMessage(const FetchedMessage& fetched, const MailFolder& folder,
                               std::uint32_t uniqueIdentifierValidity) const;
   const std::vector<MailFolder>& folders();
+  // The folder with this special use, else the first with one of these names, else a new
+  // top-level folder with the first name.
+  MailFolder specialFolder(const std::string& specialUse, const std::vector<std::string>& names);
 
   const AccountSettings& account;
   ImapServerSettings serverSettings;

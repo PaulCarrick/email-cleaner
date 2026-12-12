@@ -32,6 +32,10 @@ export interface PreviewCopy {
   kept: boolean;
   // For copies that move: how much of the body matches the kept copy, 0 to 100.
   matchPercent?: number;
+  // For rule matches: the rule, its action and, for Move, the folder.
+  ruleName?: string;
+  action?: "move" | "delete" | "archive" | "junk";
+  destinationFolder?: string;
 }
 
 export interface PreviewGroup {
@@ -63,6 +67,7 @@ export interface JobStatus {
   entryCount?: number;
   duplicateGroups?: number;
   verificationCodes?: number;
+  ruleMatches?: number;
   waitingToMove?: number;
   ignoredCount?: number;
   movedCount?: number;
@@ -88,7 +93,7 @@ export interface JobStatus {
 
 export interface ResultEntry {
   index: number;
-  kind: "duplicate" | "verificationCode";
+  kind: "duplicate" | "verificationCode" | "rule";
   window: string;
   status: "found" | "ignored" | "moving" | "moved" | "partlyMoved" | "failed";
   details: PreviewGroup | PreviewCopy;
@@ -150,6 +155,22 @@ export async function setMatchIgnored(index: number, ignored: boolean): Promise<
 
 export async function startOver(): Promise<void> {
   await serviceRequest({ command: "startOver" }, true);
+}
+
+export interface RuleTestResult {
+  weeks: number;
+  scanned: number;
+  matched: number;
+  examples: { account: string; folder: string; sender: string; subject: string; received: string }[];
+}
+
+// Counts how many emails from the last few weeks a saved rule would act on, changing nothing.
+export async function testRule(ruleName: string, streamIdentifier: string): Promise<RuleTestResult> {
+  const result = await runEngine(["test-rule", "--rule", ruleName], undefined, streamIdentifier);
+  if (result.exit_code !== 0) {
+    throw new Error(result.standard_error.replace(/^Error: /, "").trim() || "The test failed");
+  }
+  return parseJsonOutput<RuleTestResult>(result, { weeks: 4, scanned: 0, matched: 0, examples: [] });
 }
 
 export interface MovedEmail {
@@ -322,6 +343,16 @@ function previewEntries(count: number): ResultEntry[] {
     const week = Math.floor(index / 4);
     const window = `${30 - (week % 4) * 7}-Nov-2026 to ${6 + 30 - (week % 4) * 7}-Nov-2026`;
     const status = previewJob.ignored.has(index) ? "ignored" : previewJob.mode === "clean" || previewJob.moved ? "moved" : "found";
+    if (index % 11 === 10) {
+      entries.push({
+        index,
+        kind: "rule",
+        window,
+        status,
+        details: { account: "paul", accountAddress: "paul.j.carrick@gmail.com", sender: "deals@store.example", subject: "Flash sale ends tonight", folder: "INBOX", received: "2026-11-21T08:00:00Z", kept: false, ruleName: "Store promotions", action: "archive" },
+      });
+      continue;
+    }
     entries.push(
       index % 7 === 6
         ? {
@@ -503,6 +534,14 @@ async function previewEngine(engineArguments: string[], streamIdentifier?: strin
       };
       return ok(JSON.stringify(preview) + "\n");
     }
+    case "test-rule":
+      await delay(800);
+      previewEmit(streamIdentifier, "Checking paul.j.carrick@gmail.com…");
+      await delay(800);
+      return ok(JSON.stringify({ weeks: 4, scanned: 1284, matched: 37, examples: [
+        { account: "paul.j.carrick@gmail.com", folder: "INBOX", sender: "news@shop.example", subject: "Your weekly deals", received: "2026-12-08T09:00:00Z" },
+        { account: "paul.j.carrick@gmail.com", folder: "Offers", sender: "news@shop.example", subject: "Last chance: 30% off", received: "2026-12-01T09:00:00Z" },
+      ] }) + "\n");
     case "list-moves": {
       const moved: MovedEmail[] = Array.from({ length: 57 }, (_, index) => ({
         recordIdentifier: `2026-12-11T18:00:00Z-${index + 1}`,

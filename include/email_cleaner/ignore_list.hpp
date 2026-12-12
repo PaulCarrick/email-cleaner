@@ -27,6 +27,8 @@ public:
 
   bool isIgnoredPair(const std::string& firstKey, const std::string& secondKey) const;
   bool isIgnoredCode(const std::string& key) const;
+  // A rule match is ignored by rule name and email, so other rules still apply to that email.
+  bool isIgnoredRuleMatch(const std::string& ruleName, const std::string& key) const;
 
   // Drops actions the user ignored: duplicates whose copy and kept email are in one ignored
   // group, and ignored verification codes. messages supplies the kept emails.
@@ -39,6 +41,7 @@ private:
   std::filesystem::path filePath;
   std::vector<std::set<std::string>> ignoredGroups;
   std::set<std::string> ignoredCodes;
+  std::set<std::string> ignoredRuleMatches;
 };
 
 // Where the ignore list is kept: next to the move log.

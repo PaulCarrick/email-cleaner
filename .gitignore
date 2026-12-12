@@ -5,3 +5,4 @@ cmake-build-*/
 config.local.json
 config/settings.json
 local.cmake
+app/tsconfig.tsbuildinfo

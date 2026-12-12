@@ -16,10 +16,50 @@ function EntryHeader(props: { entry: ResultEntry }) {
   return (
     <div className="entry-header">
       <span className="muted">
-        {props.entry.kind === "duplicate" ? "Duplicates" : "Old verification code"} · {props.entry.window}
+        {props.entry.kind === "duplicate"
+          ? "Duplicates"
+          : props.entry.kind === "rule"
+            ? `Rule: ${(props.entry.details as PreviewCopy).ruleName}`
+            : "Old verification code"}{" "}
+        · {props.entry.window}
       </span>
       <StatusPill tone={label.tone}>{label.text}</StatusPill>
     </div>
+  );
+}
+
+const actionLabels: Record<string, string> = {
+  move: "Move to",
+  delete: "Delete (to Deleted Items)",
+  archive: "Archive",
+  junk: "Mark as junk",
+};
+
+function RuleCard(props: { match: PreviewCopy }) {
+  const { match } = props;
+  return (
+    <article className="card preview-group">
+      <div className="preview-row">
+        <span className="preview-label">Account</span>
+        <span className="preview-accounts">{match.accountAddress}</span>
+      </div>
+      <dl className="preview-fields wide">
+        <dt>Sender</dt>
+        <dd>{match.sender || "(none)"}</dd>
+        <dt>Subject</dt>
+        <dd>{match.subject || "(no subject)"}</dd>
+        <dt>Action</dt>
+        <dd>
+          <strong>
+            {actionLabels[match.action ?? "move"]}
+            {match.action === "move" ? ` ${match.destinationFolder}` : ""}
+          </strong>
+        </dd>
+      </dl>
+      <div className="preview-copy-place">
+        {match.folder} · {formatDate(match.received)}
+      </div>
+    </article>
   );
 }
 
@@ -90,6 +130,8 @@ export function BatchResults(props: {
           <EntryHeader entry={entry} />
           {entry.kind === "duplicate" ? (
             <GroupCard group={entry.details as PreviewGroup} />
+          ) : entry.kind === "rule" ? (
+            <RuleCard match={entry.details as PreviewCopy} />
           ) : (
             <CodeCard code={entry.details as PreviewCopy} />
           )}
@@ -105,7 +147,9 @@ export function BatchResults(props: {
                 <span className="muted">
                   {entry.kind === "duplicate"
                     ? "— don't move these, and never treat these emails as duplicates again"
-                    : "— don't move this email, now or on later runs"}
+                    : entry.kind === "rule"
+                      ? "— never apply this rule to this email"
+                      : "— don't move this email, now or on later runs"}
                 </span>
               </span>
             </label>

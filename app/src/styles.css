@@ -512,7 +512,7 @@ code { font-family: var(--mono); }
 .preview-copy-heading .preview-copy-account { flex: 1 1 auto; min-width: 0; }
 .ignore-row { display: flex; align-items: center; gap: 8px; padding: 2px 6px 6px; font-size: 13px; color: var(--text-h); cursor: pointer; }
 .ignore-row input { accent-color: var(--accent); width: 16px; height: 16px; }
-.run-stats { grid-template-columns: repeat(6, 1fr); }
+.run-stats { grid-template-columns: repeat(7, 1fr); }
 
 /* Move back */
 .move-back { gap: 12px; }
@@ -526,3 +526,27 @@ code { font-family: var(--mono); }
 .moved-item.selected label { background: var(--accent-bg); border-radius: var(--radius-small); }
 .moved-text { display: grid; flex: 1; min-width: 0; }
 .moved-subject { color: var(--text-h); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Rules */
+.rules-description { margin: 4px 0 0; max-width: 640px; }
+.rule-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.rule-card { border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.rule-card.dragging { opacity: 0.5; }
+.rule-header { display: flex; align-items: center; gap: 10px; padding: 10px 12px; }
+.drag-handle { cursor: grab; color: var(--text); letter-spacing: -2px; user-select: none; padding: 0 2px; }
+.rule-number { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-sunken); font-size: 12px; font-weight: 700; color: var(--text-h); flex: none; }
+.rule-title { flex: 1; min-width: 0; display: grid; text-align: left; border: 0; background: none; padding: 0; cursor: pointer; color: var(--text-h); font-weight: 600; }
+.rule-summary { font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rule-details { display: grid; gap: 16px; padding: 4px 16px 16px; border-top: 1px solid var(--border); padding-top: 14px; }
+.condition-row { display: flex; gap: 8px; align-items: center; }
+.condition-row .select { flex: 0 0 210px; }
+.condition-row .input:not(.select) { flex: 1; }
+.select { appearance: auto; }
+.icon-button { border: 0; background: none; font-size: 18px; color: var(--text); cursor: pointer; width: 28px; height: 28px; border-radius: 6px; }
+.icon-button:hover { background: var(--surface-sunken); color: var(--danger); }
+.account-choices { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.choice { display: flex; align-items: center; gap: 6px; color: var(--text-h); font-size: 13px; cursor: pointer; }
+.choice input { accent-color: var(--accent); }
+.rule-footer { display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--border); padding-top: 12px; }
+.rule-remove { margin-left: auto; }
+.test-examples { margin: 8px 0 0; padding-left: 18px; }

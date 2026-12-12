@@ -13,6 +13,7 @@
 #include "email_cleaner/message_mover.hpp"
 #include "email_cleaner/move_journal.hpp"
 #include "email_cleaner/provider_factory.hpp"
+#include "email_cleaner/rule_engine.hpp"
 #include "email_cleaner/text_utilities.hpp"
 #include "email_cleaner/time_utilities.hpp"
 #include "email_cleaner/verification_code_detector.hpp"
@@ -108,10 +109,12 @@ MailboxCleaner::ScanResult MailboxCleaner::scan(const HttpClient& httpClient,
   const VerificationCodeDetector verificationDetector(
     settings.verificationPhrases, std::chrono::days(settings.verificationCodeMaximumAgeDays), contentJudge.get());
   const auto currentTime = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
-  result.actions = IgnoreList(ignoreListPath(settings))
-                     .removeIgnored(mergeActions(duplicateFinder.findDuplicates(result.messages),
-                                                 verificationDetector.findOldVerificationCodes(result.messages, currentTime)),
-                                    result.messages);
+  const IgnoreList ignoreList(ignoreListPath(settings));
+  result.actions = giveRulesPriority(
+    ignoreList.removeIgnored(RuleEngine(settings.rules, currentTime).apply(result.messages), result.messages),
+    ignoreList.removeIgnored(mergeActions(duplicateFinder.findDuplicates(result.messages),
+                                          verificationDetector.findOldVerificationCodes(result.messages, currentTime)),
+                             result.messages));
   return result;
 }
 
@@ -135,7 +138,11 @@ int MailboxCleaner::moveActions(const std::vector<CleanupAction>& actions,
       ++movedCount;
       output << "Moved  " << message.accountName << " | " << message.folderPath << " | "
              << formatIsoTimestamp(message.receivedTime) << " | " << message.senderAddress << " | " << message.subject
-             << " | " << describeCleanupReason(action.reason) << "\n";
+             << " | "
+             << (action.reason == CleanupReason::Rule
+                   ? "rule \"" + action.ruleName + "\": " + describeRuleAction(action.ruleAction)
+                   : describeCleanupReason(action.reason))
+             << "\n";
     } catch (const std::exception& error) {
       ++failedCount;
       output << "FAILED " << message.accountName << " | " << message.folderPath << " | " << message.subject << ": "

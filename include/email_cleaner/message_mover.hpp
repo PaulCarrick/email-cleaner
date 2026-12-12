@@ -18,6 +18,8 @@ public:
   MessageMover(std::map<std::string, MailProvider*> providersByAccount, std::string masterAccountName,
                std::string duplicatesFolderName, MoveJournal& journal, std::string runIdentifier);
 
+  // Carries out an action: duplicates and old codes go to the master's duplicates folder; rule
+  // actions move the email within its own account.
   void moveToDuplicates(const CleanupAction& action);
 
   // Puts one recorded move back. Throws std::runtime_error when the message is no longer there.
@@ -25,6 +27,7 @@ public:
 
 private:
   MailProvider& providerFor(const std::string& accountName) const;
+  void applyRule(const CleanupAction& action);
   const MailFolder& duplicatesFolder();
 
   std::map<std::string, MailProvider*> providersByAccount;

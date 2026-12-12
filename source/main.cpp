@@ -1,5 +1,8 @@
 #include <algorithm>
+#include <chrono>
+#include <cstdlib>
 #include <exception>
+#include <set>
 #include <iostream>
 #include <map>
 #include <string>
@@ -14,6 +17,8 @@
 #include "email_cleaner/mailbox_cleaner.hpp"
 #include "email_cleaner/move_journal.hpp"
 #include "email_cleaner/provider_factory.hpp"
+#include "email_cleaner/rule_engine.hpp"
+#include "email_cleaner/time_utilities.hpp"
 #include "email_cleaner/settings.hpp"
 
 namespace {
@@ -29,6 +34,7 @@ void printUsage() {
                "  email-cleaner restore [--run RUN_IDENTIFIER] [--settings PATH]\n"
                "  email-cleaner list-runs [--settings PATH]\n"
                "  email-cleaner list-moves [--settings PATH]\n"
+               "  email-cleaner test-rule --rule NAME [--weeks N] [--settings PATH]\n"
                "  email-cleaner restore --selected [--settings PATH]   (record identifiers on standard input)\n"
                "  email-cleaner check-settings [--settings PATH]\n"
                "  email-cleaner test-connection --account NAME [--settings PATH]\n"
@@ -60,9 +66,11 @@ struct CommandLine {
   bool googleClientSecret = false;
   bool fromPreview = false;
   bool selected = false;
+  std::string ruleName;
+  int weeks = 4;
 };
 
-const std::vector<std::string> knownCommands = {"clean", "preview", "serve", "list-moves",          "restore",         "list-runs",  "check-settings",
+const std::vector<std::string> knownCommands = {"clean", "preview", "serve", "list-moves", "test-rule",          "restore",         "list-runs",  "check-settings",
                                                 "test-connection", "set-secret",     "secret-status"};
 
 bool parseCommandLine(int argumentCount, char* argumentValues[], CommandLine& commandLine) {
@@ -77,6 +85,10 @@ bool parseCommandLine(int argumentCount, char* argumentValues[], CommandLine& co
       commandLine.runIdentifier = argumentValues[++argumentIndex];
     } else if (argument == "--account" && hasValue) {
       commandLine.accountName = argumentValues[++argumentIndex];
+    } else if (argument == "--rule" && hasValue) {
+      commandLine.ruleName = argumentValues[++argumentIndex];
+    } else if (argument == "--weeks" && hasValue) {
+      commandLine.weeks = std::max(1, std::atoi(argumentValues[++argumentIndex]));
     } else if (argument == "--selected") {
       commandLine.selected = true;
     } else if (argument == "--from-preview") {
@@ -183,6 +195,70 @@ int printMoves(const Settings& settings) {
   return 0;
 }
 
+// Counts the emails from the last few weeks that a rule would act on, changing nothing.
+int testRule(const Settings& settings, const std::string& ruleName, int weeks) {
+  const email_cleaner::MailRule* found = nullptr;
+  for (const auto& rule : settings.rules) {
+    if (rule.name == ruleName) {
+      found = &rule;
+    }
+  }
+  if (found == nullptr) {
+    throw std::runtime_error("There is no rule named \"" + ruleName + "\". Save the rule first.");
+  }
+  email_cleaner::MailRule rule = *found;
+  rule.enabled = true;
+  const auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+  const email_cleaner::RuleEngine engine({rule}, now);
+
+  email_cleaner::HttpClient httpClient;
+  std::size_t scanned = 0;
+  std::size_t matched = 0;
+  nlohmann::json examples = nlohmann::json::array();
+  for (const auto& account : settings.accounts) {
+    if (!rule.accounts.empty() && std::find(rule.accounts.begin(), rule.accounts.end(), account.name) == rule.accounts.end()) {
+      continue;
+    }
+    auto provider = email_cleaner::createMailProvider(httpClient, settings, account);
+    std::cout << "Checking " << account.emailAddress << "…\n" << std::flush;
+    provider->connect();
+    auto excludedFolders = settings.excludedFolders;
+    excludedFolders.push_back(provider->deletedItemsFolder().identifier);
+    for (const char* virtualFolder : {"\\All", "\\Flagged", "\\Important"}) {
+      excludedFolders.push_back(virtualFolder);
+    }
+    std::set<std::string> seenServerMessageKeys;
+    for (const auto& folder : provider->listFolders()) {
+      if (email_cleaner::MailboxCleaner::isExcludedFolder(folder, excludedFolders)) {
+        continue;
+      }
+      for (const auto& message :
+           provider->listMessagesBetween(folder, now - std::chrono::days(7 * weeks), now + std::chrono::days(1))) {
+        if (!message.serverMessageKey.empty() && !seenServerMessageKeys.insert(message.serverMessageKey).second) {
+          continue;
+        }
+        ++scanned;
+        if (!engine.apply({message}).empty()) {
+          ++matched;
+          if (examples.size() < 20) {
+            examples.push_back({{"account", account.emailAddress},
+                                {"folder", message.folderPath},
+                                {"sender", message.senderAddress},
+                                {"subject", message.subject},
+                                {"received", email_cleaner::formatIsoTimestamp(message.receivedTime)}});
+          }
+        }
+        if (scanned % 100 == 0) {
+          std::cout << "Checked " << scanned << " emails, " << matched << " match so far\n" << std::flush;
+        }
+      }
+    }
+  }
+  std::cout << nlohmann::json{{"weeks", weeks}, {"scanned", scanned}, {"matched", matched}, {"examples", examples}}.dump()
+            << "\n";
+  return 0;
+}
+
 int printRuns(const Settings& settings) {
   nlohmann::json runs = nlohmann::json::array();
   for (const auto& run : email_cleaner::MoveJournal(settings.moveLogPath).summarizeRuns()) {
@@ -236,6 +312,9 @@ int main(int argumentCount, char* argumentValues[]) {
     }
     if (commandLine.command == "list-moves") {
       return printMoves(settings);
+    }
+    if (commandLine.command == "test-rule") {
+      return testRule(settings, commandLine.ruleName, commandLine.weeks);
     }
     email_cleaner::MailboxCleaner cleaner(settings, std::cout);
     if (commandLine.command == "restore" && commandLine.selected) {

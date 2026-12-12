@@ -96,6 +96,21 @@ Settings parseSettings(const std::string& jsonText) {
     settings.batchWindow = document.value("batchWindow", settings.batchWindow);
     settings.resultsPerPage = document.value("resultsPerPage", settings.resultsPerPage);
     settings.matchThreshold = document.value("matchThreshold", settings.matchThreshold);
+    for (const auto& ruleDocument : document.value("rules", nlohmann::json::array())) {
+      MailRule rule;
+      rule.name = ruleDocument.value("name", std::string());
+      rule.enabled = ruleDocument.value("enabled", true);
+      rule.accounts = ruleDocument.value("accounts", std::vector<std::string>{});
+      for (const auto& conditionDocument : ruleDocument.value("conditions", nlohmann::json::array())) {
+        const auto& valueDocument = conditionDocument.value("value", nlohmann::json(""));
+        rule.conditions.push_back({conditionDocument.value("field", std::string()),
+                                   valueDocument.is_string() ? valueDocument.get<std::string>() : valueDocument.dump()});
+      }
+      rule.action = ruleDocument.value("action", std::string("move"));
+      rule.folder = ruleDocument.value("folder", std::string());
+      rule.stopProcessing = ruleDocument.value("stopProcessing", true);
+      settings.rules.push_back(std::move(rule));
+    }
     settings.moveLogPath =
       expandHomeDirectory(document.value("moveLogPath", std::string("~/.config/email-cleaner/move-log.jsonl")));
   } catch (const nlohmann::json::exception& error) {
@@ -144,6 +159,28 @@ Settings parseSettings(const std::string& jsonText) {
                      "microsoft.applicationClientIdentifier is required for Outlook accounts");
   }
 
+
+  std::set<std::string> ruleNames;
+  const std::set<std::string> knownFields = {"sender", "recipient", "subject", "body", "olderThanDays", "hasAttachments"};
+  for (const auto& rule : settings.rules) {
+    requireCondition(!rule.name.empty(), "every rule needs a name");
+    requireCondition(ruleNames.insert(rule.name).second, "rule name \"" + rule.name + "\" is repeated");
+    requireCondition(rule.action == "move" || rule.action == "delete" || rule.action == "archive" || rule.action == "junk",
+                     "rule \"" + rule.name + "\" has an unknown action \"" + rule.action + "\"");
+    requireCondition(rule.action != "move" || !rule.folder.empty(),
+                     "rule \"" + rule.name + "\" moves email but has no folder");
+    // A rule without conditions would match every email.
+    requireCondition(!rule.conditions.empty(), "rule \"" + rule.name + "\" needs at least one condition");
+    for (const auto& condition : rule.conditions) {
+      requireCondition(knownFields.count(condition.field) == 1,
+                       "rule \"" + rule.name + "\" has an unknown condition \"" + condition.field + "\"");
+      requireCondition(!condition.value.empty(), "rule \"" + rule.name + "\" has an empty condition");
+    }
+    for (const auto& accountName : rule.accounts) {
+      requireCondition(accountNames.count(accountName) == 1,
+                       "rule \"" + rule.name + "\" names an unknown account \"" + accountName + "\"");
+    }
+  }
 
   // The duplicates folder is never scanned, or moved messages would be found again.
   settings.excludedFolders.push_back(settings.duplicatesFolderName);

@@ -3,12 +3,19 @@
 #include <stdexcept>
 #include <utility>
 
+#include "email_cleaner/rule_engine.hpp"
+#include "email_cleaner/text_utilities.hpp"
 #include "email_cleaner/time_utilities.hpp"
 
 namespace email_cleaner {
 
 std::string describeCleanupReason(CleanupReason reason) {
-  return reason == CleanupReason::Duplicate ? "duplicate" : "old verification code";
+  switch (reason) {
+    case CleanupReason::Duplicate: return "duplicate";
+    case CleanupReason::OldVerificationCode: return "old verification code";
+    case CleanupReason::Rule: return "rule";
+  }
+  return "duplicate";
 }
 
 MessageMover::MessageMover(std::map<std::string, MailProvider*> providersByAccount, std::string masterAccountName,
@@ -35,7 +42,59 @@ const MailFolder& MessageMover::duplicatesFolder() {
   return *cachedDuplicatesFolder;
 }
 
+void MessageMover::applyRule(const CleanupAction& action) {
+  const EmailMessage& message = action.message;
+  MailProvider& provider = providerFor(message.accountName);
+  MailFolder destination;
+  switch (action.ruleAction) {
+    case RuleActionType::Delete: destination = provider.deletedItemsFolder(); break;
+    case RuleActionType::Archive: destination = provider.archiveFolder(); break;
+    case RuleActionType::Junk: destination = provider.junkFolder(); break;
+    case RuleActionType::Move: {
+      bool found = false;
+      for (const auto& folder : provider.listFolders()) {
+        if (toLowerCase(folder.displayPath) == toLowerCase(action.ruleFolder)) {
+          destination = folder;
+          found = true;
+        }
+      }
+      if (!found) {
+        if (action.ruleFolder.find('/') != std::string::npos) {
+          throw std::runtime_error("Folder \"" + action.ruleFolder + "\" does not exist in " + message.accountName);
+        }
+        destination = provider.ensureTopLevelFolder(action.ruleFolder);
+      }
+      break;
+    }
+  }
+  if (destination.identifier == message.folderIdentifier) {
+    return;  // Already there.
+  }
+
+  MoveRecord record;
+  record.recordIdentifier = runIdentifier + "-" + std::to_string(++moveCounter);
+  record.runIdentifier = runIdentifier;
+  record.movedAt = formatIsoTimestamp(std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()));
+  record.reason = "rule \"" + action.ruleName + "\": " + describeRuleAction(action.ruleAction);
+  record.internetMessageIdentifier = message.internetMessageIdentifier;
+  record.subject = message.subject;
+  record.senderAddress = message.senderAddress;
+  record.receivedAt = formatIsoTimestamp(message.receivedTime);
+  record.sourceAccount = message.accountName;
+  record.sourceFolderIdentifier = message.folderIdentifier;
+  record.sourceFolderPath = message.folderPath;
+  record.sourceMessageIdentifier = message.identifier;
+  record.destinationAccount = message.accountName;
+  record.destinationFolderIdentifier = destination.identifier;
+  record.destinationMessageIdentifier = provider.moveMessage(message.identifier, destination);
+  journal.recordMove(record);
+}
+
 void MessageMover::moveToDuplicates(const CleanupAction& action) {
+  if (action.reason == CleanupReason::Rule) {
+    applyRule(action);
+    return;
+  }
   const EmailMessage& message = action.message;
   MailProvider& master = providerFor(masterAccountName);
   const MailFolder& destination = duplicatesFolder();

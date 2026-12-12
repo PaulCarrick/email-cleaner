@@ -1,8 +1,9 @@
 import type { Settings } from "../settings";
 import { defaultExcludedFolders, defaultVerificationPhrases } from "../settings";
+import { RulesEditor } from "./RulesEditor";
 import { ChipEditor, Disclosure, Tabs, TextField } from "./ui";
 
-export function RulesPage(props: { settings: Settings; onChange: (settings: Settings) => void }) {
+export function RulesPage(props: { settings: Settings; onChange: (settings: Settings) => void; hasUnsavedChanges: boolean }) {
   const { settings, onChange } = props;
   const days = settings.verificationCodeMaximumAgeDays;
   return (
@@ -152,6 +153,7 @@ export function RulesPage(props: { settings: Settings; onChange: (settings: Sett
           onChange={(values) => onChange({ ...settings, excludedFolders: values })}
         />
       </section>
+      <RulesEditor settings={settings} onChange={onChange} hasUnsavedChanges={props.hasUnsavedChanges} />
     </div>
   );
 }
