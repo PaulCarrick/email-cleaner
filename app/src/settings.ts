@@ -74,6 +74,7 @@ export interface Settings {
   accounts: AccountSettings[];
   duplicatesFolderName: string;
   excludedFolders: string[];
+  protectedSenders: string[];
   verificationCodeMaximumAgeDays: number;
   verificationPhrases: string[];
   gemini: GeminiSettings;
@@ -168,6 +169,7 @@ export function createDefaultSettings(): Settings {
     accounts: [],
     duplicatesFolderName: "Duplicates",
     excludedFolders: [...defaultExcludedFolders],
+    protectedSenders: [],
     verificationCodeMaximumAgeDays: 7,
     verificationPhrases: [...defaultVerificationPhrases],
     gemini: {

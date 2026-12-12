@@ -232,7 +232,8 @@ Copy `config/settings.example.json` to `~/.config/email-cleaner/settings.json` a
 | --- | --- |
 | `masterAccount` | The `name` of the account whose copies are kept and that holds the duplicates folder. |
 | `accounts` | Each account's `name` (your label), `emailAddress`, `provider` and `providerSettings`. See [Account login details](#account-login-details). |
-| `duplicatesFolderName` | Folder in the master account that receives moved mail. Default `Duplicates`. |
+| `duplicatesFolderName` | Folder in the master account that receives moved mail. Default `Duplicates`. An existing folder inside another (`Cleanup/Duplicates`) works too; a new name is created at the top level. The app can list the master account's folders to choose from. |
+| `protectedSenders` | Senders whose email is never cleaned (no duplicates, codes or rules): an address, or a domain such as `work.com` that also covers its subdomains. |
 | `excludedFolders` | Folders that are not scanned, by name, path (`Archive/2019`), or special use (`\Trash`, `\Junk`, `\Sent`, `\Drafts`, `\All`). A top-level name also excludes its subfolders. |
 | `verificationCodeMaximumAgeDays` | Verification-code emails older than this are moved. Default 7. |
 | `verificationPhrases` | Phrases that mark an email as a possible verification code. |

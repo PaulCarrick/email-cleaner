@@ -99,6 +99,9 @@ MailboxCleaner::ScanResult MailboxCleaner::scan(const HttpClient& httpClient,
           continue;
         }
         ++accountMessageCount;
+        if (isProtectedSender(message.senderAddress, settings.protectedSenders)) {
+          continue;  // Never cleaned.
+        }
         result.messages.push_back(std::move(message));
       }
     }

@@ -281,6 +281,10 @@ std::vector<EmailMessage> BatchJob::scanWindow(const DateWindow& window) {
         if (!message.serverMessageKey.empty() && !seenServerMessageKeys.insert(message.serverMessageKey).second) {
           continue;
         }
+        // Email from protected senders is never cleaned, and never counts as a kept copy.
+        if (isProtectedSender(message.senderAddress, settings.protectedSenders)) {
+          continue;
+        }
         messages.push_back(std::move(message));
       }
     }

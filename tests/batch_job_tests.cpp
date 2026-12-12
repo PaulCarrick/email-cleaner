@@ -185,3 +185,22 @@ TEST(BatchJobTests, LastDayMeansTodayOnly) {
     }
   }
 }
+
+TEST(BatchJobTests, ProtectedSendersAreNeverCleaned) {
+  BatchFixture fixture("protected");
+  fixture.settings.protectedSenders = {"news@example.com"};  // The fixture's sender.
+  auto job = fixture.makeJob(email_cleaner::BatchMode::Clean);
+  job.run();
+  EXPECT_EQ(job.status()["entryCount"], 0);
+  EXPECT_EQ(fixture.master->countIn("Duplicates"), 0u);
+}
+
+TEST(BatchJobTests, DuplicatesGoToAnExistingNestedFolder) {
+  BatchFixture fixture("nested");
+  fixture.settings.duplicatesFolderName = "Cleanup/Duplicates";
+  fixture.master->folderList.push_back({"Cleanup.Duplicates", "Cleanup/Duplicates", "Cleanup", ""});
+  auto job = fixture.makeJob(email_cleaner::BatchMode::Clean);
+  job.run();
+  EXPECT_EQ(fixture.master->countIn("Cleanup.Duplicates"), 3u);
+  EXPECT_EQ(fixture.master->countIn("Duplicates"), 0u);
+}

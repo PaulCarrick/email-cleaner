@@ -1,5 +1,6 @@
 #include "email_cleaner/settings.hpp"
 
+#include <cctype>
 #include <cstdlib>
 #include <fstream>
 #include <set>
@@ -44,6 +45,39 @@ std::filesystem::path expandHomeDirectory(const std::string& path) {
   return std::filesystem::path(path);
 }
 
+bool isProtectedSender(const std::string& senderAddress, const std::vector<std::string>& protectedSenders) {
+  std::string address;
+  for (const unsigned char character : senderAddress) {
+    address.push_back(static_cast<char>(std::tolower(character)));
+  }
+  for (const auto& entry : protectedSenders) {
+    std::string protectedEntry;
+    for (const unsigned char character : entry) {
+      if (!std::isspace(character)) {
+        protectedEntry.push_back(static_cast<char>(std::tolower(character)));
+      }
+    }
+    if (protectedEntry.empty()) {
+      continue;
+    }
+    if (protectedEntry.find('@') != std::string::npos && protectedEntry.front() != '@') {
+      if (address == protectedEntry) {
+        return true;
+      }
+      continue;
+    }
+    // A domain: the address ends with "@domain" or ".domain".
+    const std::string domain = protectedEntry.front() == '@' ? protectedEntry.substr(1) : protectedEntry;
+    const auto endsWith = [&](const std::string& suffix) {
+      return address.size() >= suffix.size() && address.compare(address.size() - suffix.size(), suffix.size(), suffix) == 0;
+    };
+    if (endsWith("@" + domain) || endsWith("." + domain)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 const AccountSettings& Settings::findAccount(const std::string& accountName) const {
   for (const auto& account : accounts) {
     if (account.name == accountName) {
@@ -74,6 +108,7 @@ Settings parseSettings(const std::string& jsonText) {
     }
     settings.duplicatesFolderName = document.value("duplicatesFolderName", std::string("Duplicates"));
     settings.excludedFolders = document.value("excludedFolders", defaultExcludedFolders);
+    settings.protectedSenders = document.value("protectedSenders", std::vector<std::string>{});
     settings.verificationCodeMaximumAgeDays = document.value("verificationCodeMaximumAgeDays", 7);
     settings.verificationPhrases = document.value("verificationPhrases", defaultVerificationPhrases);
 

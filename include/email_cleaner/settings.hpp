@@ -70,6 +70,9 @@ struct Settings {
   std::vector<AccountSettings> accounts;
   std::string duplicatesFolderName = "Duplicates";
   std::vector<std::string> excludedFolders;
+  // Senders whose email is never cleaned: an address (news@shop.com) or a domain (shop.com or
+  // @shop.com, which also covers its subdomains).
+  std::vector<std::string> protectedSenders;
   int verificationCodeMaximumAgeDays = 7;
   std::vector<std::string> verificationPhrases;
   GeminiSettings gemini;
@@ -88,6 +91,9 @@ struct Settings {
 
   const AccountSettings& findAccount(const std::string& accountName) const;
 };
+
+// True when the sender address matches an entry of the protected senders list.
+bool isProtectedSender(const std::string& senderAddress, const std::vector<std::string>& protectedSenders);
 
 // Reads and validates settings from a JSON file. Throws std::runtime_error on invalid input.
 Settings loadSettingsFromFile(const std::filesystem::path& settingsPath);

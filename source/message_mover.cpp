@@ -36,8 +36,21 @@ MailProvider& MessageMover::providerFor(const std::string& accountName) const {
 
 const MailFolder& MessageMover::duplicatesFolder() {
   if (!cachedDuplicatesFolder) {
-    cachedDuplicatesFolder =
-      std::make_unique<MailFolder>(providerFor(masterAccountName).ensureTopLevelFolder(duplicatesFolderName));
+    // An existing folder at any depth (such as "Cleanup/Duplicates") is used as it is; a name
+    // without a "/" that does not exist yet is created at the top level.
+    MailProvider& master = providerFor(masterAccountName);
+    for (const auto& folder : master.listFolders()) {
+      if (toLowerCase(folder.displayPath) == toLowerCase(duplicatesFolderName)) {
+        cachedDuplicatesFolder = std::make_unique<MailFolder>(folder);
+      }
+    }
+    if (!cachedDuplicatesFolder) {
+      if (duplicatesFolderName.find('/') != std::string::npos) {
+        throw std::runtime_error("The duplicates folder \"" + duplicatesFolderName + "\" does not exist in \"" +
+                                 masterAccountName + "\". Create it in your mail app or choose another folder.");
+      }
+      cachedDuplicatesFolder = std::make_unique<MailFolder>(master.ensureTopLevelFolder(duplicatesFolderName));
+    }
   }
   return *cachedDuplicatesFolder;
 }
