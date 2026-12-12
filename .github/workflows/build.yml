@@ -249,6 +249,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Check that Sign in with Google is built in
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        shell: bash
+        run: |
+          if [ -z "$EMAIL_CLEANER_GOOGLE_CLIENT_ID" ] || [ -z "$EMAIL_CLEANER_GOOGLE_CLIENT_SECRET" ]; then
+            echo "::error::Add the repository secrets EMAIL_CLEANER_GOOGLE_CLIENT_ID and EMAIL_CLEANER_GOOGLE_CLIENT_SECRET (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+
       # Built in Debian 12, whose older libraries let the packages run on newer systems too.
       - name: Build the engine and the packages
         run: |
