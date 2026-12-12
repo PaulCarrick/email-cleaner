@@ -37,11 +37,21 @@ download="$(mktemp -d)"
 trap 'rm -rf "$download"' EXIT
 gh run download "$run" -R "$repository" -D "$download"
 
+# One lowercase folder per system: email-cleaner-windows -> windows, email-cleaner-linux-x86_64 -> linux.
+platformOf() {
+  local name
+  name="$(basename "$1")"
+  name="${name#email-cleaner-}"
+  printf '%s' "${name%%-*}" | tr '[:upper:]' '[:lower:]'
+}
+
 mkdir -p "$destination"
+# Empty every folder first, so artifacts that share a folder don't remove each other's files.
 for artifact in "$download"/*; do
-  platform="$(basename "$artifact")"
-  platform="${platform#email-cleaner-}"  # email-cleaner-windows -> windows
-  rm -rf "${destination:?}/$platform"
+  rm -rf "${destination:?}/$(platformOf "$artifact")"
+done
+for artifact in "$download"/*; do
+  platform="$(platformOf "$artifact")"
   mkdir -p "$destination/$platform"
   find "$artifact" -type f -exec mv {} "$destination/$platform/" \;
 done
