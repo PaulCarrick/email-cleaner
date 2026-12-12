@@ -164,8 +164,11 @@ which builds and tests the engine on Windows and on a Mac and attaches the insta
 `email-cleaner-windows` holds `Email Cleaner_<version>_x64-setup.exe` (recommended: it installs for
 the current user without asking for administrator rights) and an `.msi` for managed installs, and
 `email-cleaner-mac` holds the disk image. Open the run under **Actions** and download them from
-**Artifacts**. The installers are not code-signed yet, so Windows SmartScreen shows "Windows
-protected your PC" the first time; choose **More info**, then **Run anyway**. The workflow fails
+**Artifacts**. The installers are signed (Mac: Developer ID and notarized; Windows: Azure Artifact
+Signing) once the signing secrets in [docs/signing.md](docs/signing.md) are added. Until then they
+are unsigned: Windows SmartScreen shows "Windows protected your PC" the first time (choose
+**More info**, then **Run anyway**), and the Mac asks you to allow the app in System Settings >
+Privacy & Security. The workflow fails
 unless the repository secrets `EMAIL_CLEANER_GOOGLE_CLIENT_ID` and `EMAIL_CLEANER_GOOGLE_CLIENT_SECRET`
 hold the Google client (the same values as `local.cmake`), so every installer has Sign in with Google.
 

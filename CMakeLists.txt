@@ -22,6 +22,12 @@ find_package(CURL REQUIRED)
 if(APPLE AND NOT OPENSSL_ROOT_DIR AND EXISTS /opt/homebrew/opt/openssl@3)
   set(OPENSSL_ROOT_DIR /opt/homebrew/opt/openssl@3)
 endif()
+# On the Mac, OpenSSL is linked into the engine instead of loaded from Homebrew. A signed,
+# notarized app may only load libraries signed by the same developer or by Apple, and the
+# people using the app don't have Homebrew anyway.
+if(APPLE)
+  set(OPENSSL_USE_STATIC_LIBS TRUE)
+endif()
 find_package(OpenSSL 3 REQUIRED)
 find_package(Iconv REQUIRED)
 
