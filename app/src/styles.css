@@ -550,3 +550,5 @@ code { font-family: var(--mono); }
 .rule-footer { display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--border); padding-top: 12px; }
 .rule-remove { margin-left: auto; }
 .test-examples { margin: 8px 0 0; padding-left: 18px; }
+.period-field { display: flex; align-items: center; gap: 10px; justify-self: end; }
+.period-field .select { width: 170px; }

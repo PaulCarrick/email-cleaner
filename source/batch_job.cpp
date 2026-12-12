@@ -37,6 +37,20 @@ BatchJob::BatchJob(Settings settings, BatchMode mode, ProviderFactory providerFa
     currentTime(currentTime),
     runIdentifier(formatIsoTimestamp(currentTime)) {}
 
+void BatchJob::limitToPeriod(const std::string& period) {
+  periodName = period;
+  if (period == "day") {
+    periodStart = currentTime - std::chrono::days(1);
+  } else if (period == "week") {
+    periodStart = currentTime - std::chrono::days(7);
+  } else if (period == "month") {
+    periodStart = currentTime - std::chrono::days(30);
+  } else {
+    periodName = "all";
+    periodStart.reset();
+  }
+}
+
 void BatchJob::log(const std::string& line) {
   std::lock_guard lock(mutex);
   logLines.push_back(line);
@@ -395,6 +409,14 @@ void BatchJob::run() {
         std::lock_guard lock(mutex);
         oldest = oldestMail;
       }
+      if (periodStart && window.end <= *periodStart) {
+        log("Reached the start of the chosen period (the last " + periodName + ").");
+        if (mode == BatchMode::Preview && moveRequested) {
+          moveFoundLocked();
+        }
+        setState("finished");
+        break;
+      }
       if (oldest == std::chrono::sys_seconds{} || window.end <= oldest) {
         log("Reached the oldest mail.");
         if (mode == BatchMode::Preview && moveRequested) {
@@ -412,11 +434,18 @@ void BatchJob::run() {
         continue;
       }
 
+      // The window that holds the start of a chosen period is only scanned from that point, and
+      // is not recorded as cleaned, so a later full run still covers the rest of it.
+      DateWindow scanned = window;
+      const bool partial = periodStart && *periodStart > window.start;
+      if (partial) {
+        scanned.start = *periodStart;
+      }
       {
         std::lock_guard lock(mutex);
-        currentWindow = window;
+        currentWindow = scanned;
       }
-      const auto messages = scanWindow(window);
+      const auto messages = scanWindow(scanned);
       setPhase("matching");
       log("Matching " + std::to_string(messages.size()) + " messages from " + windowLabel(window) + "…");
       std::vector<CleanupAction> actions;
@@ -434,7 +463,7 @@ void BatchJob::run() {
 
       const std::size_t windowIndex = scannedWindows.size();
       scannedWindows.push_back(window);
-      windowHadFailures.push_back(false);
+      windowHadFailures.push_back(partial);  // A partly scanned window is never recorded as cleaned.
       std::vector<std::size_t> newEntryIndexes;
       {
         std::lock_guard lock(mutex);
@@ -499,6 +528,7 @@ nlohmann::json BatchJob::status() const {
     {"runIdentifier", runIdentifier},
     {"error", error},
     {"batchWindow", describeWindowSize(windowSize)},
+    {"period", periodName},
     {"resultsPerPage", settings.resultsPerPage},
     {"currentWindow",
      currentWindow.end == std::chrono::sys_seconds{} ? nlohmann::json() : nlohmann::json(windowLabel(currentWindow))},

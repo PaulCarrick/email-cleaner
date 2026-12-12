@@ -15,6 +15,7 @@ import {
   type BrowserSignIn,
   type JobStatus,
   type ResultEntry,
+  type RunPeriod,
   type RunSummary,
 } from "../engine";
 import { BatchResults } from "./BatchResults";
@@ -62,6 +63,12 @@ export function CleanPage(props: { settings: Settings; hasUnsavedChanges: boolea
   const [undoing, setUndoing] = useState<string | null>(null);
   const [undoMessage, setUndoMessage] = useState<string | null>(null);
   const [showLog, setShowLog] = useState(true);
+  // Which mail a run covers, remembered between visits.
+  const [period, setPeriod] = useState<RunPeriod>(() => (localStorage.getItem("email-cleaner-period") as RunPeriod) || "all");
+  const choosePeriod = (value: RunPeriod) => {
+    setPeriod(value);
+    localStorage.setItem("email-cleaner-period", value);
+  };
   const logBox = useRef<HTMLDivElement>(null);
   const pageRef = useRef(page);
   pageRef.current = page;
@@ -121,7 +128,7 @@ export function CleanPage(props: { settings: Settings; hasUnsavedChanges: boolea
   const begin = (mode: "preview" | "clean") =>
     act(async () => {
       setPage(0);
-      await startJob(mode);
+      await startJob(mode, period);
     });
 
   const undo = async (runIdentifier: string) => {
@@ -167,6 +174,15 @@ export function CleanPage(props: { settings: Settings; hasUnsavedChanges: boolea
           </div>
         </div>
         <div className="hero-action">
+          <label className="period-field">
+            <span className="field-label">Check mail from</span>
+            <select className="input select" value={period} disabled={busy} onChange={(event) => choosePeriod(event.target.value as RunPeriod)}>
+              <option value="all">All</option>
+              <option value="month">The last month</option>
+              <option value="week">The last week</option>
+              <option value="day">The last day</option>
+            </select>
+          </label>
           <div className="hero-buttons">
             {busy ? (
               <button type="button" className="button secondary large" disabled={status.state === "pausing" || status.state === "moving"} onClick={() => act(pauseJob)}>
@@ -233,6 +249,9 @@ export function CleanPage(props: { settings: Settings; hasUnsavedChanges: boolea
               <span className="muted">ignored</span>
             </div>
           </div>
+          {status.period && status.period !== "all" && (
+            <div className="muted">Limited to mail from the last {status.period}.</div>
+          )}
           {busy && status.progress && <ProgressPanel status={status} />}
           {status.state === "paused" && <div className="muted">Paused. The next run continues where this one stopped.</div>}
           {status.state === "failed" && <div className="notice danger">{status.error}</div>}
