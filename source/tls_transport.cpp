@@ -51,6 +51,86 @@ void loadWindowsTrustedCertificates(SSL_CTX* context) {
   }
   ERR_clear_error();
 }
+
+// SECURITY_FLAG_IGNORE_REVOCATION from wininet.h, which is not otherwise needed. Revocation is
+// not checked on macOS either.
+constexpr DWORD ignoreRevocationProblems = 0x00000080;
+
+std::wstring toWide(const std::string& text) {
+  const int length = MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
+  std::wstring wide(static_cast<std::size_t>(length), L'\0');
+  MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), wide.data(), length);
+  return wide;
+}
+
+// Checks the server's certificates the way Windows does for its own connections. A fresh
+// Windows install keeps only a few root certificates and downloads the others the first time
+// Windows itself needs them, so OpenSSL alone cannot know every root that Windows trusts.
+// Windows also fetches intermediate certificates a server forgets to send.
+bool windowsTrustsServer(SSL* connection, const std::string& host) {
+  STACK_OF(X509)* peerChain = SSL_get_peer_cert_chain(connection);
+  X509* leaf = SSL_get0_peer_certificate(connection);
+  if (leaf == nullptr) {
+    return false;
+  }
+  HCERTSTORE presented = CertOpenStore(CERT_STORE_PROV_MEMORY, 0, 0, CERT_STORE_CREATE_NEW_FLAG, nullptr);
+  if (presented == nullptr) {
+    return false;
+  }
+  const auto toContext = [presented](X509* certificate) -> PCCERT_CONTEXT {
+    unsigned char* encoded = nullptr;
+    const int length = i2d_X509(certificate, &encoded);
+    if (length <= 0) {
+      return nullptr;
+    }
+    PCCERT_CONTEXT added = nullptr;
+    CertAddEncodedCertificateToStore(presented, X509_ASN_ENCODING, encoded, static_cast<DWORD>(length),
+                                     CERT_STORE_ADD_ALWAYS, &added);
+    OPENSSL_free(encoded);
+    return added;
+  };
+  PCCERT_CONTEXT leafContext = toContext(leaf);
+  for (int index = 0; peerChain != nullptr && index < sk_X509_num(peerChain); ++index) {
+    if (const PCCERT_CONTEXT extra = toContext(sk_X509_value(peerChain, index))) {
+      CertFreeCertificateContext(extra);
+    }
+  }
+
+  bool trusted = false;
+  if (leafContext != nullptr) {
+    char serverAuthentication[] = szOID_PKIX_KP_SERVER_AUTH;
+    LPSTR usages[] = {serverAuthentication};
+    CERT_CHAIN_PARA chainParameters{};
+    chainParameters.cbSize = sizeof(chainParameters);
+    chainParameters.RequestedUsage.dwType = USAGE_MATCH_TYPE_AND;
+    chainParameters.RequestedUsage.Usage.cUsageIdentifier = 1;
+    chainParameters.RequestedUsage.Usage.rgpszUsageIdentifier = usages;
+    PCCERT_CHAIN_CONTEXT chain = nullptr;
+    if (CertGetCertificateChain(nullptr, leafContext, nullptr, presented, &chainParameters,
+                                CERT_CHAIN_CACHE_END_CERT, nullptr,
+                                &chain)) {
+      std::wstring serverName = toWide(host);
+      SSL_EXTRA_CERT_CHAIN_POLICY_PARA sslParameters{};
+      sslParameters.cbSize = sizeof(sslParameters);
+      sslParameters.dwAuthType = AUTHTYPE_SERVER;
+      sslParameters.pwszServerName = serverName.data();
+      // An offline revocation server is not a reason to refuse an otherwise trusted server.
+      sslParameters.fdwChecks = ignoreRevocationProblems;
+      CERT_CHAIN_POLICY_PARA policyParameters{};
+      policyParameters.cbSize = sizeof(policyParameters);
+      policyParameters.pvExtraPolicyPara = &sslParameters;
+      policyParameters.dwFlags = CERT_CHAIN_POLICY_IGNORE_ALL_REV_UNKNOWN_FLAGS;
+      CERT_CHAIN_POLICY_STATUS policyStatus{};
+      policyStatus.cbSize = sizeof(policyStatus);
+      trusted = CertVerifyCertificateChainPolicy(CERT_CHAIN_POLICY_SSL, chain, &policyParameters, &policyStatus) &&
+                policyStatus.dwError == 0;
+      CertFreeCertificateChain(chain);
+    }
+    CertFreeCertificateContext(leafContext);
+  }
+  CertCloseStore(presented, 0);
+  return trusted;
+}
 #endif
 
 std::string describeLookupError(int lookupResult) {
@@ -119,12 +199,21 @@ void TlsTransport::open(const std::string& host, int port) {
   SSL_set_fd(connection, static_cast<int>(socketDescriptor));
   SSL_set_tlsext_host_name(connection, host.c_str());
   SSL_set1_host(connection, host.c_str());
+#ifdef _WIN32
+  // Finish the handshake whatever OpenSSL thinks of the certificate; it is checked just below,
+  // by Windows when OpenSSL does not already trust it. Nothing is sent before that check.
+  SSL_set_verify(connection, SSL_VERIFY_NONE, nullptr);
+#endif
   if (SSL_connect(connection) != 1) {
     const std::string reason = describeOpenSslError();
     close();
     throw ConnectionLostError("TLS handshake with " + host + " failed: " + reason);
   }
-  if (SSL_get_verify_result(connection) != X509_V_OK) {
+  bool verified = SSL_get_verify_result(connection) == X509_V_OK;
+#ifdef _WIN32
+  verified = verified || windowsTrustsServer(connection, host);
+#endif
+  if (!verified) {
     close();
     throw ConnectionLostError("Certificate for " + host + " could not be verified");
   }
