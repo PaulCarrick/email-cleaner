@@ -169,6 +169,14 @@ protected your PC" the first time; choose **More info**, then **Run anyway**. Th
 unless the repository secrets `EMAIL_CLEANER_GOOGLE_CLIENT_ID` and `EMAIL_CLEANER_GOOGLE_CLIENT_SECRET`
 hold the Google client (the same values as `local.cmake`), so every installer has Sign in with Google.
 
+`scripts/fetch-installers.sh` downloads them to your Mac without opening GitHub: it waits for the
+build of the commit you have checked out (push it first) and puts the installers in
+`~/Downloads/Email Cleaner installers/` (`windows/`, `mac/`, and `build.txt` naming the commit),
+replacing the previous ones, so a Windows or Linux virtual machine that shares your home folder can
+install from there. `scripts/build-app.sh` runs it at the end of every Mac build; set
+`EMAIL_CLEANER_SKIP_INSTALLERS=1` to skip it. It needs the GitHub CLI (`brew install gh`, then
+`gh auth login`).
+
 To build on a Windows computer instead, install Visual Studio 2022 (Desktop development with C++),
 CMake, Git, Node.js, Rust and [vcpkg](https://github.com/microsoft/vcpkg), set `VCPKG_ROOT` to
 the vcpkg folder, and run `scripts\build-app.ps1` in PowerShell. The installers end up in
