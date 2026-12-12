@@ -17,10 +17,39 @@ export function RulesPage(props: { settings: Settings; onChange: (settings: Sett
       <section className="card">
         <h2 className="card-title">Duplicates</h2>
         <p className="card-description">
-          Emails with the same body are duplicates, in any account or folder, even when the sender, subject and date
+          Emails whose bodies match are duplicates, in any account or folder, even when the sender, subject and date
           differ. The master account's copy is
           kept; otherwise the oldest copy is kept.
         </p>
+        <div className="field">
+          <span className="field-label">Match threshold</span>
+          <div className="range-row">
+            <input
+              type="range"
+              min={50}
+              max={100}
+              value={settings.matchThreshold}
+              onChange={(event) => onChange({ ...settings, matchThreshold: Number(event.target.value) })}
+            />
+            <div className="range-value">
+              <input
+                className="input number"
+                type="number"
+                min={1}
+                max={100}
+                value={settings.matchThreshold}
+                onChange={(event) =>
+                  onChange({ ...settings, matchThreshold: Math.min(100, Math.max(1, Number(event.target.value) || 90)) })
+                }
+              />
+              <span>%</span>
+            </div>
+          </div>
+          <div className="field-hint">
+            Identical bodies always match. Bodies that only look alike match when at least this much of them is the
+            same: word by word, or Gemini's score when smart matching is on. Use 100% for exact matches only.
+          </div>
+        </div>
         <TextField
           label="Duplicates folder"
           value={settings.duplicatesFolderName}

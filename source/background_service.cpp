@@ -81,6 +81,7 @@ nlohmann::json BackgroundService::startJob(const std::string& modeText) {
   }
   joinFinishedWorker();
   const Settings settings = loadSettingsFromFile(settingsPath);
+  migrateSecretsFromKeychain(settings);
   const BatchMode mode = modeText == "clean" ? BatchMode::Clean : BatchMode::Preview;
   auto providerFactory = [this, settings](std::ostream&) {
     std::map<std::string, std::unique_ptr<MailProvider>> providers;

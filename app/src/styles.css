@@ -499,3 +499,4 @@ code { font-family: var(--mono); }
 .flip .icon { transform: rotate(180deg); }
 .preview-fields.wide { grid-template-columns: 90px minmax(0, 1fr); }
 .link:disabled { opacity: 0.5; cursor: not-allowed; text-decoration: none; }
+.page-notice { max-width: 1040px; margin: 0 auto; padding: 20px 40px 0; }

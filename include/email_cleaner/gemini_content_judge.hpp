@@ -18,10 +18,11 @@ public:
   using KeySource = std::function<std::string()>;
 
   // keychainKeySource is asked for the key when the environment variable is not set; by default
-  // it reads the macOS Keychain.
+  // it reads the secrets file.
   GeminiContentJudge(const HttpClient& httpClient, const GeminiSettings& settings, KeySource keychainKeySource = {});
 
-  std::vector<std::vector<std::size_t>> groupSameContent(const std::vector<EmailMessage>& messages) override;
+  std::vector<int> scoreSimilarity(const std::vector<EmailMessage>& messages,
+                                   const std::vector<std::pair<std::size_t, std::size_t>>& pairs) override;
   bool isVerificationCode(const EmailMessage& message) override;
 
   // Builds the text describing one message that is sent to Gemini; exposed for tests.

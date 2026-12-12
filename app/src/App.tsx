@@ -162,6 +162,14 @@ export default function App() {
       </nav>
 
       <main className="content">
+        {(secretStatus.movedFromKeychain ?? 0) > 0 && (
+          <div className="page-notice">
+            <div className="notice">
+              Moved {secretStatus.movedFromKeychain} saved {secretStatus.movedFromKeychain === 1 ? "password" : "passwords and sign-ins"} out of
+              the Keychain. Email Cleaner won't ask for your Mac password again.
+            </div>
+          </div>
+        )}
         {page === "accounts" && (
           <AccountsPage
             settings={settings}

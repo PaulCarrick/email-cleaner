@@ -131,6 +131,8 @@ export async function startOver(): Promise<void> {
 
 export interface SecretStatus {
   gemini: boolean;
+  // How many saved passwords and sign-ins were just moved out of the macOS Keychain (once).
+  movedFromKeychain?: number;
   googleClientSecret?: boolean;
   googleSignInAvailable?: boolean;
   accounts: Record<string, boolean>;

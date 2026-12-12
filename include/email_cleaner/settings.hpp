@@ -22,7 +22,8 @@ struct MicrosoftSettings {
   std::string tenant = "common";
 };
 
-// Where the Gemini API key is kept in the macOS Keychain when no environment variable is set.
+// Where the Gemini API key is filed in the secrets file (and was in the Keychain before) when no
+// environment variable is set.
 inline constexpr const char* geminiKeychainService = "email-cleaner-gemini";
 inline constexpr const char* geminiKeychainAccount = "api-key";
 
@@ -57,6 +58,9 @@ struct Settings {
   std::string batchWindow = "week";
   // How many results the service hands to the app at a time, and how many a page shows.
   int resultsPerPage = 20;
+  // Bodies that are not identical count as duplicates when at least this percentage of them
+  // matches, by word-by-word comparison or by Gemini's score.
+  int matchThreshold = 90;
 
   const AccountSettings& findAccount(const std::string& accountName) const;
 };

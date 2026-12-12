@@ -42,6 +42,7 @@ export interface Settings {
   moveLogPath: string;
   batchWindow: "day" | "week" | "month";
   resultsPerPage: number;
+  matchThreshold: number;
   [key: string]: unknown;
 }
 
@@ -139,6 +140,7 @@ export function createDefaultSettings(): Settings {
     moveLogPath: "~/.config/email-cleaner/move-log.jsonl",
     batchWindow: "week",
     resultsPerPage: 20,
+    matchThreshold: 90,
   };
 }
 

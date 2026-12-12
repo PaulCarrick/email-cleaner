@@ -1,6 +1,6 @@
 #include "email_cleaner/microsoft_authenticator.hpp"
 
-#include "email_cleaner/keychain.hpp"
+#include "email_cleaner/secret_store.hpp"
 
 #include <chrono>
 #include <iostream>
@@ -27,7 +27,7 @@ std::string MicrosoftAuthenticator::accessToken(bool forceRefresh) {
   if (!forceRefresh && !cachedAccessToken.empty()) {
     return cachedAccessToken;
   }
-  const std::string refreshToken = readPasswordFromKeychainIfPresent(keychainService, account.emailAddress);
+  const std::string refreshToken = readSecret(keychainService, account.emailAddress);
   if (!refreshToken.empty()) {
     try {
       cachedAccessToken = refreshAccessToken(refreshToken);
@@ -101,7 +101,7 @@ std::string MicrosoftAuthenticator::storeTokensFromResponse(const std::string& r
   const auto accessTokenText = tokenDocument.at("access_token").get<std::string>();
   const auto refreshToken = tokenDocument.value("refresh_token", std::string());
   if (!refreshToken.empty()) {
-    writePasswordToKeychain(keychainService, account.emailAddress, refreshToken);
+    writeSecret(keychainService, account.emailAddress, refreshToken);
   }
   return accessTokenText;
 }
