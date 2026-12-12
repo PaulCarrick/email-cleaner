@@ -1,0 +1,10 @@
+{
+  "name": "email-cleaner",
+  "version-string": "0.1.0",
+  "description": "Libraries for building the engine on Windows. macOS uses Homebrew instead.",
+  "dependencies": [
+    "curl",
+    "openssl",
+    { "name": "libiconv", "platform": "windows" }
+  ]
+}

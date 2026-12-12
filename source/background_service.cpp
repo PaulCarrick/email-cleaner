@@ -1,10 +1,5 @@
 #include "email_cleaner/background_service.hpp"
 
-#include <sys/select.h>
-#include <sys/socket.h>
-#include <sys/un.h>
-#include <unistd.h>
-
 #include <chrono>
 #include <cstring>
 #include <iostream>
@@ -13,6 +8,7 @@
 #include "email_cleaner/date_windows.hpp"
 #include "email_cleaner/provider_factory.hpp"
 #include "email_cleaner/settings.hpp"
+#include "email_cleaner/socket_support.hpp"
 
 namespace email_cleaner {
 
@@ -168,22 +164,22 @@ nlohmann::json BackgroundService::handleRequest(const nlohmann::json& request) {
 int BackgroundService::serve() {
   const auto path = socketPath(settingsPath);
   std::filesystem::create_directories(path.parent_path());
-  std::filesystem::remove(path);
+  removeSocketFile(path);
 
-  const int listener = ::socket(AF_UNIX, SOCK_STREAM, 0);
+  const SocketHandle listener = openSocket(AF_UNIX, SOCK_STREAM, 0);
   sockaddr_un address{};
-  address.sun_family = AF_UNIX;
-  if (path.string().size() >= sizeof(address.sun_path)) {
+  if (!makeUnixSocketAddress(path, address)) {
     std::cerr << "Socket path is too long: " << path << "\n";
+    closeSocket(listener);
     return 1;
   }
-  std::strncpy(address.sun_path, path.c_str(), sizeof(address.sun_path) - 1);
-  if (::bind(listener, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0 || ::listen(listener, 8) != 0) {
+  if (listener == invalidSocket || ::bind(listener, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0 ||
+      ::listen(listener, 8) != 0) {
     std::cerr << "Cannot listen on " << path << ": " << std::strerror(errno) << "\n";
+    closeSocket(listener);
     return 1;
   }
-  std::filesystem::permissions(path, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write,
-                               std::filesystem::perm_options::replace);
+  restrictSocketFileToOwner(path);
 
   // Sign-in instructions printed by the engine go to the running job's log.
   std::streambuf* originalOutput = std::cout.rdbuf();
@@ -201,19 +197,14 @@ int BackgroundService::serve() {
 
   auto lastActivity = std::chrono::steady_clock::now();
   while (!shutdownRequested) {
-    fd_set readable;
-    FD_ZERO(&readable);
-    FD_SET(listener, &readable);
-    timeval timeout{5, 0};
-    if (::select(listener + 1, &readable, nullptr, nullptr, &timeout) > 0) {
-      const int client = ::accept(listener, nullptr, nullptr);
-      if (client >= 0) {
-        timeval readTimeout{10, 0};
-        setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &readTimeout, sizeof(readTimeout));
+    if (waitUntilReadable(listener, 5)) {
+      const SocketHandle client = ::accept(listener, nullptr, nullptr);
+      if (client != invalidSocket) {
+        setSocketTimeouts(client, 10);
         std::string request;
         char buffer[4096];
         while (request.find('\n') == std::string::npos && request.size() < maximumRequestSize) {
-          const auto received = ::recv(client, buffer, sizeof(buffer), 0);
+          const auto received = ::recv(client, buffer, static_cast<int>(sizeof(buffer)), 0);
           if (received <= 0) {
             break;
           }
@@ -224,8 +215,8 @@ int BackgroundService::serve() {
           (document.is_object() ? handleRequest(document) : nlohmann::json{{"ok", false}, {"error", "Bad request"}})
             .dump() +
           "\n";
-        ::send(client, response.data(), response.size(), 0);
-        ::close(client);
+        ::send(client, response.data(), static_cast<int>(response.size()), 0);
+        closeSocket(client);
         lastActivity = std::chrono::steady_clock::now();
       }
     }
@@ -242,8 +233,8 @@ int BackgroundService::serve() {
   }
 
   std::cout.rdbuf(originalOutput);
-  ::close(listener);
-  std::filesystem::remove(path);
+  closeSocket(listener);
+  removeSocketFile(path);
   return 0;
 }
 

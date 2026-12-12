@@ -67,12 +67,12 @@ export function SmartMatchingPage(props: {
           label="Gemini API key"
           type="password"
           value={props.pendingKey}
-          placeholder={props.hasSavedKey ? "•••••••• saved on this Mac" : "Paste your key"}
+          placeholder={props.hasSavedKey ? "•••••••• saved on this computer" : "Paste your key"}
           autoComplete="new-password"
           monospace
           hint={
             <>
-              Saved in a file only your Mac user account can read.{" "}
+              Saved in a file only your user account on this computer can read.{" "}
               <button type="button" className="link" onClick={() => openExternal("https://aistudio.google.com/apikey")}>
                 Get a key from Google AI Studio <Icon name="external" size={13} />
               </button>

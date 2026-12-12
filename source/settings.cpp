@@ -7,6 +7,8 @@
 #include <sstream>
 #include <stdexcept>
 
+#include "email_cleaner/platform.hpp"
+
 namespace email_cleaner {
 
 namespace {
@@ -37,10 +39,18 @@ const std::vector<std::string> defaultVerificationPhrases = {
 }  // namespace
 
 std::filesystem::path expandHomeDirectory(const std::string& path) {
+  // "~/.config/email-cleaner" names Email Cleaner's own folder on every system, so one settings
+  // file works on a Mac and on Windows (where that folder is %APPDATA%\Email Cleaner).
+  const std::string applicationFolder = "~/.config/email-cleaner";
+  if (path.compare(0, applicationFolder.size(), applicationFolder) == 0 &&
+      (path.size() == applicationFolder.size() || path[applicationFolder.size()] == '/' ||
+       path[applicationFolder.size()] == '\\')) {
+    const std::string rest = path.size() > applicationFolder.size() ? path.substr(applicationFolder.size() + 1) : "";
+    return rest.empty() ? applicationDataDirectory() : applicationDataDirectory() / std::filesystem::path(rest);
+  }
   if (!path.empty() && path.front() == '~') {
-    const char* homeDirectory = std::getenv("HOME");
-    requireCondition(homeDirectory != nullptr, "HOME is not set, so \"~\" cannot be expanded");
-    return std::filesystem::path(homeDirectory) / path.substr(path.size() > 1 && path[1] == '/' ? 2 : 1);
+    const std::string rest = path.substr(path.size() > 1 && (path[1] == '/' || path[1] == '\\') ? 2 : 1);
+    return homeDirectory() / std::filesystem::path(rest);
   }
   return std::filesystem::path(path);
 }

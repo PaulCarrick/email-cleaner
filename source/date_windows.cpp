@@ -8,6 +8,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "email_cleaner/platform.hpp"
 #include "email_cleaner/time_utilities.hpp"
 
 namespace email_cleaner {
@@ -16,9 +17,7 @@ namespace {
 
 std::tm toLocal(std::chrono::sys_seconds time) {
   const std::time_t seconds = static_cast<std::time_t>(time.time_since_epoch().count());
-  std::tm local{};
-  localtime_r(&seconds, &local);
-  return local;
+  return toLocalTime(seconds);
 }
 
 std::chrono::sys_seconds fromLocal(std::tm local) {

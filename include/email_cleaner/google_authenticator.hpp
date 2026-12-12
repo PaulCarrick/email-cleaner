@@ -6,6 +6,7 @@
 #include "email_cleaner/access_token_source.hpp"
 #include "email_cleaner/http_client.hpp"
 #include "email_cleaner/settings.hpp"
+#include "email_cleaner/socket_support.hpp"
 
 namespace email_cleaner {
 
@@ -52,7 +53,7 @@ public:
   std::map<std::string, std::string> waitForRedirect(int timeoutSeconds);
 
 private:
-  int socketDescriptor = -1;
+  SocketHandle socketDescriptor = invalidSocket;
   int listeningPort = 0;
 };
 

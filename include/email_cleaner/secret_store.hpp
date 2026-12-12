@@ -5,8 +5,9 @@
 
 namespace email_cleaner {
 
-// Passwords, sign-in tokens and API keys, kept in ~/.config/email-cleaner/secrets.json, a file
-// only the user's own account can read or write (like the sign-in files of command-line tools
+// Passwords, sign-in tokens and API keys, kept in secrets.json in Email Cleaner's folder
+// (~/.config/email-cleaner, or %APPDATA%\Email Cleaner on Windows), a file only the user's own
+// account can read or write (like the sign-in files of command-line tools
 // such as gh). Unlike the macOS Keychain it never asks for a password after setup. Secrets are
 // filed by a service name and an account name. Safe to use from several processes at once.
 

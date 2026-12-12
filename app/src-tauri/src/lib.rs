@@ -1,16 +1,30 @@
 //! Thin shell around the C++ engine: reads and writes the settings file and runs the
-//! `email-cleaner` program, streaming its output to the window. All mail and Keychain work
-//! happens in the engine.
+//! `email-cleaner` program, streaming its output to the window. All mail and secrets work
+//! happens in the engine. Runs on macOS and Windows.
 
 use std::io::{BufRead, BufReader, Read, Write};
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
+#[cfg(windows)]
+use uds_windows::UnixStream;
+
+/// Windows process flags: no console window for the engine, which is a console program.
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+#[cfg(windows)]
+const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+#[cfg(windows)]
+const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
 
 #[derive(Serialize)]
 struct EngineResult {
@@ -26,14 +40,36 @@ struct EngineLine {
     is_error: bool,
 }
 
-fn home_directory() -> Result<PathBuf, String> {
+/// Email Cleaner's own folder, which the engine uses too: ~/.config/email-cleaner on macOS and
+/// %APPDATA%\Email Cleaner on Windows.
+#[cfg(not(windows))]
+fn data_directory() -> Result<PathBuf, String> {
     std::env::var_os("HOME")
-        .map(PathBuf::from)
+        .map(|home| PathBuf::from(home).join(".config").join("email-cleaner"))
         .ok_or_else(|| "HOME is not set".to_string())
 }
 
+#[cfg(windows)]
+fn data_directory() -> Result<PathBuf, String> {
+    std::env::var_os("APPDATA")
+        .map(|application_data| PathBuf::from(application_data).join("Email Cleaner"))
+        .ok_or_else(|| "APPDATA is not set".to_string())
+}
+
 fn settings_file_path() -> Result<PathBuf, String> {
-    Ok(home_directory()?.join(".config/email-cleaner/settings.json"))
+    Ok(data_directory()?.join("settings.json"))
+}
+
+/// The engine's file name: email-cleaner, or email-cleaner.exe on Windows.
+fn engine_file_name() -> String {
+    format!("email-cleaner{}", std::env::consts::EXE_SUFFIX)
+}
+
+/// Keeps the engine from opening a console window on Windows.
+fn hide_console(command: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    command.creation_flags(CREATE_NO_WINDOW);
+    command
 }
 
 /// Finds the engine: an explicit override, the copy bundled next to this program, or the
@@ -44,15 +80,18 @@ fn engine_path() -> Result<PathBuf, String> {
     }
     if let Ok(current) = std::env::current_exe() {
         if let Some(directory) = current.parent() {
-            let bundled = directory.join("email-cleaner");
+            let bundled = directory.join(engine_file_name());
             if bundled.exists() {
                 return Ok(bundled);
             }
         }
     }
-    let development = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../build/email-cleaner");
-    if development.exists() {
-        return Ok(development);
+    // Visual Studio builds put the program in a folder named for the configuration.
+    let build = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../build");
+    for development in [build.join(engine_file_name()), build.join("Release").join(engine_file_name())] {
+        if development.exists() {
+            return Ok(development);
+        }
     }
     Err("Cannot find the email-cleaner engine. Build it with cmake first.".to_string())
 }
@@ -97,7 +136,7 @@ async fn run_engine(
 ) -> Result<EngineResult, String> {
     let engine = engine_path()?;
     tauri::async_runtime::spawn_blocking(move || {
-        let mut child = Command::new(&engine)
+        let mut child = hide_console(&mut Command::new(&engine))
             .args(&arguments)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -155,7 +194,7 @@ async fn run_engine(
 }
 
 fn service_socket_path() -> Result<PathBuf, String> {
-    Ok(home_directory()?.join(".config/email-cleaner/service.sock"))
+    Ok(data_directory()?.join("service.sock"))
 }
 
 fn send_to_service(request: &serde_json::Value) -> std::io::Result<serde_json::Value> {
@@ -170,7 +209,7 @@ fn send_to_service(request: &serde_json::Value) -> std::io::Result<serde_json::V
 /// Starts the background service in its own process group, so it keeps running after the app quits.
 fn start_service() -> Result<(), String> {
     let engine = engine_path()?;
-    let log_path = home_directory()?.join(".config/email-cleaner/service.log");
+    let log_path = data_directory()?.join("service.log");
     if let Some(directory) = log_path.parent() {
         std::fs::create_dir_all(directory).map_err(|error| error.to_string())?;
     }
@@ -180,15 +219,26 @@ fn start_service() -> Result<(), String> {
         .open(&log_path)
         .map_err(|error| error.to_string())?;
     let error_log = log.try_clone().map_err(|error| error.to_string())?;
-    Command::new(&engine)
-        .arg("serve")
-        .stdin(Stdio::null())
-        .stdout(log)
-        .stderr(error_log)
-        .process_group(0)
-        .spawn()
-        .map_err(|error| format!("Cannot start the background service: {error}"))?;
+    let mut command = Command::new(&engine);
+    command.arg("serve").stdin(Stdio::null()).stdout(log).stderr(error_log);
+    spawn_detached(&mut command).map_err(|error| format!("Cannot start the background service: {error}"))?;
     Ok(())
+}
+
+#[cfg(unix)]
+fn spawn_detached(command: &mut Command) -> std::io::Result<()> {
+    command.process_group(0).spawn().map(|_| ())
+}
+
+/// On Windows a child keeps running when the app closes unless it is in the app's job, so ask to
+/// leave any job; if the job does not allow that, start it normally.
+#[cfg(windows)]
+fn spawn_detached(command: &mut Command) -> std::io::Result<()> {
+    let flags = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP;
+    match command.creation_flags(flags | CREATE_BREAKAWAY_FROM_JOB).spawn() {
+        Ok(_) => Ok(()),
+        Err(_) => command.creation_flags(flags).spawn().map(|_| ()),
+    }
 }
 
 /// Sends one request to the background service. With start_if_needed, the service is started

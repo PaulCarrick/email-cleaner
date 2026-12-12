@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 
+#include "email_cleaner/platform.hpp"
 #include "email_cleaner/secret_store.hpp"
 
 namespace {
@@ -12,10 +13,10 @@ protected:
   void SetUp() override {
     path = std::filesystem::temp_directory_path() / "email-cleaner-test-secrets" / "secrets.json";
     std::filesystem::remove_all(path.parent_path());
-    setenv("EMAIL_CLEANER_SECRETS_PATH", path.c_str(), 1);
+    email_cleaner::setEnvironmentVariable("EMAIL_CLEANER_SECRETS_PATH", path.string());
   }
   void TearDown() override {
-    unsetenv("EMAIL_CLEANER_SECRETS_PATH");
+    email_cleaner::removeEnvironmentVariable("EMAIL_CLEANER_SECRETS_PATH");
     std::filesystem::remove_all(path.parent_path());
   }
   std::filesystem::path path;
