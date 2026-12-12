@@ -15,7 +15,11 @@ namespace email_cleaner {
 class DuplicateFinder {
 public:
   // The judge is optional; without one, look-alike bodies are compared word by word.
-  DuplicateFinder(std::string masterAccountName, ContentJudge* contentJudge, int matchThreshold = 90);
+  // smartMatchLevel (with a judge): look-alike pairs are compared word by word first; at or above
+  // the threshold they match, below smartMatchLevel they do not, and only the rest go to the
+  // judge. 0 sends every look-alike pair to the judge.
+  DuplicateFinder(std::string masterAccountName, ContentJudge* contentJudge, int matchThreshold = 90,
+                  int smartMatchLevel = 0);
 
   // Returns one action for every message that duplicates a message that is kept.
   // The kept copy is the one in the master account when there is one, otherwise the oldest.
@@ -27,6 +31,7 @@ private:
   std::string masterAccountName;
   ContentJudge* contentJudge;
   int matchThreshold;
+  int smartMatchLevel;
 };
 
 }  // namespace email_cleaner

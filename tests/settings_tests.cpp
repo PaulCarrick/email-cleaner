@@ -159,3 +159,17 @@ TEST(SettingsTests, ProtectedSendersMatchAddressesAndDomains) {
   EXPECT_TRUE(email_cleaner::isProtectedSender("mom@family.example", protectedSenders));
   EXPECT_FALSE(email_cleaner::isProtectedSender("someone@notfamily.example", protectedSenders));
 }
+
+TEST(SettingsTests, SmartMatchLevelMustBeBelowTheThreshold) {
+  const char* base = R"({"masterAccount": "a", "matchThreshold": 90,
+    "accounts": [{"name": "a", "emailAddress": "a@b.c", "provider": "imap", "providerSettings": {"host": "h"}}],
+    "gemini": {"smartMatchLevel": %LEVEL%}})";
+  const auto withLevel = [&](const std::string& level) {
+    std::string text = base;
+    text.replace(text.find("%LEVEL%"), 7, level);
+    return text;
+  };
+  EXPECT_EQ(email_cleaner::parseSettings(withLevel("80")).gemini.smartMatchLevel, 80);
+  EXPECT_EQ(email_cleaner::parseSettings(withLevel("null")).gemini.smartMatchLevel, 0);
+  EXPECT_THROW(email_cleaner::parseSettings(withLevel("95")), std::runtime_error);
+}

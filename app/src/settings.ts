@@ -24,6 +24,9 @@ export interface AccountSettings {
 
 export interface GeminiSettings {
   enabled: boolean;
+  // Empty (null) sends every look-alike pair to Gemini; a percentage sends only word-by-word
+  // scores between it and the match threshold.
+  smartMatchLevel?: number | null;
   model: string;
   apiKeyEnvironmentVariable: string;
   maximumCharactersPerMessage: number;
@@ -315,6 +318,10 @@ export function findSettingsProblems(settings: Settings, googleSignInAvailable =
       problems.push(`${label}: fill in every condition (a rule needs at least one).`);
     }
     if (rule.action === "move" && !rule.folder.trim()) problems.push(`${label}: choose the folder to move to.`);
+  }
+  const smartLevel = settings.gemini.smartMatchLevel;
+  if (settings.gemini.enabled && smartLevel != null && (smartLevel < 1 || smartLevel >= settings.matchThreshold)) {
+    problems.push(`The smart match level must be below the match threshold (${settings.matchThreshold}%), or empty.`);
   }
   if (!/^[\x20-\x7e]+$/.test(settings.duplicatesFolderName)) {
     problems.push("The duplicates folder name must use plain letters, numbers and punctuation.");

@@ -121,6 +121,9 @@ Settings parseSettings(const std::string& jsonText) {
       geminiDocument.value("apiKeyEnvironmentVariable", settings.gemini.apiKeyEnvironmentVariable);
     settings.gemini.maximumCharactersPerMessage =
       geminiDocument.value("maximumCharactersPerMessage", settings.gemini.maximumCharactersPerMessage);
+    const auto smartLevel = geminiDocument.find("smartMatchLevel");
+    settings.gemini.smartMatchLevel =
+      smartLevel != geminiDocument.end() && smartLevel->is_number_integer() ? smartLevel->get<int>() : 0;
 
     const auto microsoftDocument = document.value("microsoft", nlohmann::json::object());
     settings.microsoft.applicationClientIdentifier =
@@ -161,6 +164,9 @@ Settings parseSettings(const std::string& jsonText) {
   requireCondition(settings.batchWindow == "day" || settings.batchWindow == "week" || settings.batchWindow == "month",
                    "batchWindow must be day, week or month");
   requireCondition(settings.matchThreshold >= 1 && settings.matchThreshold <= 100, "matchThreshold must be 1 to 100");
+  requireCondition(settings.gemini.smartMatchLevel >= 0 && settings.gemini.smartMatchLevel < settings.matchThreshold,
+                   "gemini.smartMatchLevel must be empty or below the match threshold (" +
+                     std::to_string(settings.matchThreshold) + "%)");
   requireCondition(settings.resultsPerPage >= 1 && settings.resultsPerPage <= 500, "resultsPerPage must be 1 to 500");
   requireCondition(settings.verificationCodeMaximumAgeDays >= 0, "verificationCodeMaximumAgeDays is negative");
   requireCondition(settings.gemini.maximumCharactersPerMessage > 0, "gemini.maximumCharactersPerMessage must be positive");

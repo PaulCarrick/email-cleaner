@@ -61,8 +61,12 @@ bool hasComparableContent(const EmailMessage& message) {
 
 }  // namespace
 
-DuplicateFinder::DuplicateFinder(std::string masterAccountName, ContentJudge* contentJudge, int matchThreshold)
-  : masterAccountName(std::move(masterAccountName)), contentJudge(contentJudge), matchThreshold(matchThreshold) {}
+DuplicateFinder::DuplicateFinder(std::string masterAccountName, ContentJudge* contentJudge, int matchThreshold,
+                                 int smartMatchLevel)
+  : masterAccountName(std::move(masterAccountName)),
+    contentJudge(contentJudge),
+    matchThreshold(matchThreshold),
+    smartMatchLevel(smartMatchLevel) {}
 
 bool DuplicateFinder::isPreferredKeeper(const EmailMessage& candidate, const EmailMessage& current) const {
   const bool candidateInMaster = candidate.accountName == masterAccountName;
@@ -116,15 +120,30 @@ std::vector<CleanupAction> DuplicateFinder::findDuplicates(const std::vector<Ema
                      wordMatchPercent(bodies[first], bodies[second], matchThreshold));
     }
   } else {
+    // With a smart match level, the word-by-word score settles clear cases on this computer and
+    // only the uncertain pairs (between the level and the threshold) go to the judge.
+    std::vector<std::pair<std::size_t, std::size_t>> judgePairs;
+    if (smartMatchLevel > 0) {
+      for (const auto& [first, second] : candidatePairs) {
+        const int words = wordMatchPercent(bodies[first], bodies[second], smartMatchLevel);
+        if (words >= matchThreshold) {
+          joinIfMatching(first, second, words);
+        } else if (words >= smartMatchLevel) {
+          judgePairs.emplace_back(first, second);
+        }
+      }
+    } else {
+      judgePairs = candidatePairs;
+    }
     // Requests hold at most a dozen bodies and twenty pairs.
     std::size_t next = 0;
-    while (next < candidatePairs.size()) {
+    while (next < judgePairs.size()) {
       std::vector<std::size_t> requestBodies;
       std::map<std::size_t, std::size_t> localIndexByPosition;
       std::vector<std::pair<std::size_t, std::size_t>> localPairs;
       std::vector<std::pair<std::size_t, std::size_t>> positionPairs;
-      while (next < candidatePairs.size() && localPairs.size() < maximumPairsPerRequest) {
-        const auto [first, second] = candidatePairs[next];
+      while (next < judgePairs.size() && localPairs.size() < maximumPairsPerRequest) {
+        const auto [first, second] = judgePairs[next];
         const std::size_t newBodies = (localIndexByPosition.count(first) == 0 ? 1 : 0) +
                                       (localIndexByPosition.count(second) == 0 ? 1 : 0);
         if (!localPairs.empty() && requestBodies.size() + newBodies > maximumVariantsPerRequest) {
