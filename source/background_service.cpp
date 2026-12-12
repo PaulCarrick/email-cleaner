@@ -75,7 +75,7 @@ void BackgroundService::joinFinishedWorker() {
   }
 }
 
-nlohmann::json BackgroundService::startJob(const std::string& modeText) {
+nlohmann::json BackgroundService::startJob(const std::string& modeText, const std::string& period) {
   if (job && job->isBusy()) {
     return {{"ok", false}, {"error", "A run is already in progress."}};
   }
@@ -91,6 +91,7 @@ nlohmann::json BackgroundService::startJob(const std::string& modeText) {
     return providers;
   };
   job = std::make_shared<BatchJob>(settings, mode, providerFactory, &httpClient);
+  job->limitToPeriod(period);
   std::shared_ptr<BatchJob> runningJob = job;
   worker = std::thread([runningJob] { runningJob->run(); });
   return {{"ok", true}};
@@ -104,7 +105,7 @@ nlohmann::json BackgroundService::handleRequest(const nlohmann::json& request) {
       return {{"ok", true}};
     }
     if (command == "start") {
-      return startJob(request.value("mode", std::string("preview")));
+      return startJob(request.value("mode", std::string("preview")), request.value("period", std::string("all")));
     }
     if (command == "status") {
       return {{"ok", true}, {"status", job ? job->status() : nlohmann::json{{"state", "idle"}}}};

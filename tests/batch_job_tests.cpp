@@ -150,3 +150,18 @@ TEST(BatchJobTests, IgnoredEntriesAreNotMovedAndStayIgnoredNextRun) {
     EXPECT_FALSE(job.setIgnored(1, true));  // Already moved.
   }
 }
+
+TEST(BatchJobTests, PeriodLimitStopsAtTheStartOfThePeriod) {
+  BatchFixture fixture("period");
+  auto job = fixture.makeJob(email_cleaner::BatchMode::Clean);
+  job.limitToPeriod("week");  // Thursday noon back to the Thursday before.
+  job.run();
+  const auto status = job.status();
+  EXPECT_EQ(status["state"], "finished");
+  EXPECT_EQ(status["duplicateGroups"], 1);    // Only this week's pair.
+  EXPECT_EQ(status["verificationCodes"], 0);  // The old code is three weeks back.
+  // The week before was only partly scanned, so it is not recorded as cleaned.
+  const auto thisWeek = email_cleaner::windowContaining(thursdayNoon, email_cleaner::WindowSize::Week);
+  EXPECT_FALSE(email_cleaner::ProcessedRanges(fixture.directory / "processed-ranges.json")
+                 .covers(email_cleaner::windowBefore(thisWeek, email_cleaner::WindowSize::Week)));
+}

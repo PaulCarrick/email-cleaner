@@ -59,6 +59,7 @@ export interface JobStatus {
   runIdentifier?: string;
   error?: string;
   batchWindow?: string;
+  period?: RunPeriod;
   resultsPerPage?: number;
   currentWindow?: string | null;
   oldestMail?: string | null;
@@ -136,8 +137,11 @@ export async function fetchResults(offset: number, limit: number): Promise<Resul
   return response.results ?? { offset, total: 0, entries: [] };
 }
 
-export async function startJob(mode: "preview" | "clean"): Promise<void> {
-  await serviceRequest({ command: "start", mode }, true);
+export type RunPeriod = "all" | "month" | "week" | "day";
+
+// period limits the run to mail from the last month, week or day; "all" goes back to the oldest mail.
+export async function startJob(mode: "preview" | "clean", period: RunPeriod = "all"): Promise<void> {
+  await serviceRequest({ command: "start", mode, period }, true);
 }
 
 export async function pauseJob(): Promise<void> {

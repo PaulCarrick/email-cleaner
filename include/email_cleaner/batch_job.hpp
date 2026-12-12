@@ -3,6 +3,7 @@
 #include <atomic>
 #include <chrono>
 #include <deque>
+#include <optional>
 #include <functional>
 #include <map>
 #include <memory>
@@ -41,6 +42,9 @@ public:
   // httpClient is used for Gemini when the settings turn it on; it must outlive the job.
   BatchJob(Settings settings, BatchMode mode, ProviderFactory providerFactory, const HttpClient* httpClient,
            std::chrono::sys_seconds currentTime = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()));
+
+  // Limits the run to mail from the last "day", "week" or "month"; "all" (the default) has no limit.
+  void limitToPeriod(const std::string& period);
 
   // Scans window by window until the oldest mail, a pause, or an error. Blocks; run it on its own thread.
   void run();
@@ -113,6 +117,8 @@ private:
   WindowSize windowSize;
   std::chrono::sys_seconds currentTime;
   std::string runIdentifier;
+  std::optional<std::chrono::sys_seconds> periodStart;
+  std::string periodName = "all";
 
   // Only the worker thread touches these.
   std::map<std::string, std::unique_ptr<MailProvider>> providers;

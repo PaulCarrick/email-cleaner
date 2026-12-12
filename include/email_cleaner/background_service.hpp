@@ -30,7 +30,7 @@ public:
   static std::filesystem::path socketPath(const std::filesystem::path& settingsPath);
 
 private:
-  nlohmann::json startJob(const std::string& modeText);
+  nlohmann::json startJob(const std::string& modeText, const std::string& period);
   void joinFinishedWorker();
 
   std::filesystem::path settingsPath;
