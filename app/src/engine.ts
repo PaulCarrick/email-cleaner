@@ -64,6 +64,7 @@ export interface JobStatus {
   duplicateGroups?: number;
   verificationCodes?: number;
   waitingToMove?: number;
+  ignoredCount?: number;
   movedCount?: number;
   failedCount?: number;
   log?: string[];
@@ -89,7 +90,7 @@ export interface ResultEntry {
   index: number;
   kind: "duplicate" | "verificationCode";
   window: string;
-  status: "found" | "moving" | "moved" | "partlyMoved" | "failed";
+  status: "found" | "ignored" | "moving" | "moved" | "partlyMoved" | "failed";
   details: PreviewGroup | PreviewCopy;
 }
 
@@ -140,6 +141,11 @@ export async function pauseJob(): Promise<void> {
 
 export async function moveFoundResults(): Promise<void> {
   await serviceRequest({ command: "move" }, true);
+}
+
+// Ignored matches are left out of Move and are never treated as matches again.
+export async function setMatchIgnored(index: number, ignored: boolean): Promise<void> {
+  await serviceRequest({ command: "ignore", index, ignored }, false);
 }
 
 export async function startOver(): Promise<void> {
@@ -286,14 +292,14 @@ export function findDeviceSignIn(line: string): BrowserSignIn | null {
 // ----- Browser preview stand-in -----
 
 // A pretend background run: a few results arrive every second, window by window.
-const previewJob = { mode: "preview" as "preview" | "clean", startedAt: 0, paused: false, moved: false };
+const previewJob = { mode: "preview" as "preview" | "clean", startedAt: 0, paused: false, moved: false, ignored: new Set<number>() };
 
 function previewEntries(count: number): ResultEntry[] {
   const entries: ResultEntry[] = [];
   for (let index = 0; index < count; index++) {
     const week = Math.floor(index / 4);
     const window = `${30 - (week % 4) * 7}-Nov-2026 to ${6 + 30 - (week % 4) * 7}-Nov-2026`;
-    const status = previewJob.mode === "clean" || previewJob.moved ? "moved" : "found";
+    const status = previewJob.ignored.has(index) ? "ignored" : previewJob.mode === "clean" || previewJob.moved ? "moved" : "found";
     entries.push(
       index % 7 === 6
         ? {
@@ -341,6 +347,10 @@ function previewService(request: Record<string, unknown>): ServiceResponse {
       previewJob.moved = true;
       return { ok: true };
     case "startOver":
+      return { ok: true };
+    case "ignore":
+      if (request.ignored) previewJob.ignored.add(Number(request.index));
+      else previewJob.ignored.delete(Number(request.index));
       return { ok: true };
     case "results": {
       const offset = Number(request.offset ?? 0);

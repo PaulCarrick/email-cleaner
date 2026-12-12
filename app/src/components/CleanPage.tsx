@@ -8,6 +8,7 @@ import {
   findDeviceSignIn,
   moveFoundResults,
   pauseJob,
+  setMatchIgnored,
   runEngine,
   startJob,
   startOver,
@@ -223,6 +224,10 @@ export function CleanPage(props: { settings: Settings; hasUnsavedChanges: boolea
               <span className="run-number">{status.movedCount ?? 0}</span>
               <span className="muted">moved</span>
             </div>
+            <div>
+              <span className="run-number">{status.ignoredCount ?? 0}</span>
+              <span className="muted">ignored</span>
+            </div>
           </div>
           {busy && status.progress && <ProgressPanel status={status} />}
           {status.state === "paused" && <div className="muted">Paused. The next run continues where this one stopped.</div>}
@@ -248,7 +253,14 @@ export function CleanPage(props: { settings: Settings; hasUnsavedChanges: boolea
         </section>
       )}
 
-      <BatchResults entries={entries} total={total} page={page} pageSize={pageSize} onPageChange={setPage} />
+      <BatchResults
+        entries={entries}
+        total={total}
+        page={page}
+        pageSize={pageSize}
+        onPageChange={setPage}
+        onIgnoreChange={(index, ignored) => act(() => setMatchIgnored(index, ignored))}
+      />
 
       <section className="card">
         <div className="run-header">

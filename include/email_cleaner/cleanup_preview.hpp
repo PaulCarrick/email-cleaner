@@ -17,6 +17,8 @@ struct PreviewEntry {
   std::string kind;  // "duplicate" or "verificationCode"
   nlohmann::json details;
   std::vector<std::size_t> actionIndexes;
+  // Identity keys of the emails in the entry (for duplicates, the kept one first), for ignoring it.
+  std::vector<std::string> messageKeys;
 };
 
 std::vector<PreviewEntry> buildPreviewEntries(const std::vector<CleanupAction>& actions,

@@ -4,6 +4,7 @@ import { Icon, StatusPill } from "./ui";
 
 const statusLabels: Record<ResultEntry["status"], { text: string; tone: "success" | "neutral" | "warning" | "danger" | "accent" }> = {
   found: { text: "Not moved yet", tone: "neutral" },
+  ignored: { text: "Ignored", tone: "warning" },
   moving: { text: "Moving…", tone: "accent" },
   moved: { text: "Moved", tone: "success" },
   partlyMoved: { text: "Partly moved", tone: "warning" },
@@ -50,6 +51,7 @@ export function BatchResults(props: {
   page: number;
   pageSize: number;
   onPageChange: (page: number) => void;
+  onIgnoreChange: (index: number, ignored: boolean) => void;
 }) {
   const pageCount = Math.max(1, Math.ceil(props.total / props.pageSize));
   const firstShown = props.total === 0 ? 0 : props.page * props.pageSize + 1;
@@ -90,6 +92,23 @@ export function BatchResults(props: {
             <GroupCard group={entry.details as PreviewGroup} />
           ) : (
             <CodeCard code={entry.details as PreviewCopy} />
+          )}
+          {(entry.status === "found" || entry.status === "ignored") && (
+            <label className="ignore-row">
+              <input
+                type="checkbox"
+                checked={entry.status === "ignored"}
+                onChange={(event) => props.onIgnoreChange(entry.index, event.target.checked)}
+              />
+              <span>
+                Ignore{" "}
+                <span className="muted">
+                  {entry.kind === "duplicate"
+                    ? "— don't move these, and never treat these emails as duplicates again"
+                    : "— don't move this email, now or on later runs"}
+                </span>
+              </span>
+            </label>
           )}
         </div>
       ))}

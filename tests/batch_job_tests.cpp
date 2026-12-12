@@ -136,3 +136,17 @@ TEST(BatchJobTests, ReportsProgressAndLogsEachStep) {
   EXPECT_TRUE(sawFolderCount);
   EXPECT_TRUE(sawMatching);
 }
+
+TEST(BatchJobTests, IgnoredEntriesAreNotMovedAndStayIgnoredNextRun) {
+  BatchFixture fixture("ignore");
+  {
+    auto job = fixture.makeJob(email_cleaner::BatchMode::Preview);
+    job.run();
+    EXPECT_TRUE(job.setIgnored(0, true));
+    EXPECT_EQ(job.results(0, 1)["entries"][0]["status"], "ignored");
+    EXPECT_EQ(job.status()["ignoredCount"], 1);
+    job.moveFound();
+    EXPECT_EQ(job.results(0, 1)["entries"][0]["status"], "ignored");
+    EXPECT_FALSE(job.setIgnored(1, true));  // Already moved.
+  }
+}

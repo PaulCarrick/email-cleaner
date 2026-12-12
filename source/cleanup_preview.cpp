@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include "email_cleaner/ignore_list.hpp"
 #include "email_cleaner/time_utilities.hpp"
 
 namespace email_cleaner {
@@ -133,7 +134,8 @@ std::vector<PreviewEntry> buildPreviewEntries(const std::vector<CleanupAction>& 
       }
       copiesByKeeper[keeper].push_back(index);
     } else {
-      codeEntries.push_back({"verificationCode", describeCopy(action.message, settings, false), {index}});
+      codeEntries.push_back(
+        {"verificationCode", describeCopy(action.message, settings, false), {index}, {messageIdentityKey(action.message)}});
     }
   }
 
@@ -157,11 +159,16 @@ std::vector<PreviewEntry> buildPreviewEntries(const std::vector<CleanupAction>& 
         accounts.push_back(copy["accountAddress"]);
       }
     }
+    std::vector<std::string> messageKeys = {messageIdentityKey(keeper)};
+    for (const std::size_t copyIndex : copyIndexes) {
+      messageKeys.push_back(messageIdentityKey(actions[copyIndex].message));
+    }
     entries.push_back({"duplicate",
                        {{"accounts", accounts},
                         {"bodyLines", firstBodyLines(keeperKnown ? keeper.bodyText : std::string(), previewLineCount)},
                         {"copies", copiesDocument}},
-                       copyIndexes});
+                       copyIndexes,
+                       messageKeys});
   }
   entries.insert(entries.end(), codeEntries.begin(), codeEntries.end());
   return entries;
