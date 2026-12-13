@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <cstring>
+#include <fstream>
 #include <iostream>
 #include <streambuf>
 
@@ -48,6 +49,11 @@ std::string settingsDirectoryOf(const std::filesystem::path& settingsPath) {
   return settingsPath.parent_path().string();
 }
 
+std::string readWholeFile(const std::filesystem::path& path) {
+  std::ifstream file(path, std::ios::binary);
+  return std::string(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+}
+
 }  // namespace
 
 std::filesystem::path BackgroundService::socketPath(const std::filesystem::path& settingsPath) {
@@ -71,11 +77,22 @@ void BackgroundService::joinFinishedWorker() {
   }
 }
 
+bool BackgroundService::previewIsReusable(const std::string& period) const {
+  return job && job->canCleanFromPreview(period) && readWholeFile(settingsPath) == jobSettingsText;
+}
+
 nlohmann::json BackgroundService::startJob(const std::string& modeText, const std::string& period) {
   if (job && job->isBusy()) {
     return {{"ok", false}, {"error", "A run is already in progress."}};
   }
   joinFinishedWorker();
+  // Clean right after a preview acts on what the preview found, instead of scanning again.
+  if (modeText == "clean" && previewIsReusable(period)) {
+    std::shared_ptr<BatchJob> cleaningJob = job;
+    worker = std::thread([cleaningJob] { cleaningJob->cleanFromPreview(); });
+    return {{"ok", true}, {"usedPreview", true}};
+  }
+  jobSettingsText = readWholeFile(settingsPath);
   const Settings settings = loadSettingsFromFile(settingsPath);
   migrateSecretsFromKeychain(settings);
   const BatchMode mode = modeText == "clean" ? BatchMode::Clean : BatchMode::Preview;
@@ -104,7 +121,13 @@ nlohmann::json BackgroundService::handleRequest(const nlohmann::json& request) {
       return startJob(request.value("mode", std::string("preview")), request.value("period", std::string("all")));
     }
     if (command == "status") {
-      return {{"ok", true}, {"status", job ? job->status() : nlohmann::json{{"state", "idle"}}}};
+      if (!job) {
+        return {{"ok", true}, {"status", {{"state", "idle"}}}};
+      }
+      auto status = job->status();
+      // Whether Clean would use this preview's results for the period it covered.
+      status["previewReusable"] = previewIsReusable(status.value("period", std::string("all")));
+      return {{"ok", true}, {"status", status}};
     }
     if (command == "results") {
       if (!job) {

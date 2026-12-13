@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { AccountsPage } from "./components/AccountsPage";
+import { HelpPage } from "./components/HelpPage";
 import { CleanPage } from "./components/CleanPage";
 import { MoveBackPage } from "./components/MoveBackPage";
 import { RulesPage } from "./components/RulesPage";
@@ -25,18 +26,30 @@ import {
   type Settings,
 } from "./settings";
 
-type PageName = "accounts" | "rules" | "smart" | "clean" | "moveBack";
+type PageName = "accounts" | "rules" | "smart" | "clean" | "moveBack" | "help";
 
-const pages: { name: PageName; label: string; icon: string }[] = [
-  { name: "accounts", label: "Accounts", icon: "accounts" },
-  { name: "rules", label: "Cleaning rules", icon: "rules" },
-  { name: "smart", label: "Smart matching", icon: "sparkle" },
+type NavigationEntry = { name: PageName; label: string; icon: string };
+
+// The pages used every time sit at the top level; everything that is set up once lives
+// under the collapsible Settings group.
+const mainPages: NavigationEntry[] = [
   { name: "clean", label: "Clean", icon: "play" },
   { name: "moveBack", label: "Move back", icon: "undo" },
 ];
 
+const settingsPages: NavigationEntry[] = [
+  { name: "accounts", label: "Accounts", icon: "accounts" },
+  { name: "rules", label: "Cleaning rules", icon: "rules" },
+  { name: "smart", label: "Smart matching", icon: "sparkle" },
+];
+
+const helpPage: NavigationEntry = { name: "help", label: "Help", icon: "help" };
+
+const isSettingsPage = (name: PageName) => settingsPages.some((entry) => entry.name === name);
+
 export default function App() {
-  const [page, setPage] = useState<PageName>("accounts");
+  const [page, setPage] = useState<PageName>("clean");
+  const [settingsExpanded, setSettingsExpanded] = useState(false);
   const [savedSettings, setSavedSettings] = useState<Settings | null>(null);
   const [settings, setSettings] = useState<Settings>(createDefaultSettings());
   const [pendingPasswords, setPendingPasswords] = useState<Record<string, string>>({});
@@ -57,8 +70,14 @@ export default function App() {
         const raw = text ? JSON.parse(text) : {};
         // The saved state is the file as it is; the draft has any upgrades, so they show as
         // unsaved changes and reach the engine only when saved.
+        const loaded = normalizeSettings(raw);
         setSavedSettings(normalizeSettings(raw, false));
-        setSettings(normalizeSettings(raw));
+        setSettings(loaded);
+        // Until an account is set up there is nothing to clean, so start where it is set up.
+        if (loaded.accounts.length === 0) {
+          setPage("accounts");
+          setSettingsExpanded(true);
+        }
         const migrated = findMigratedAccounts(raw);
         setMigratedAccounts(migrated);
         if (text) {
@@ -148,7 +167,7 @@ export default function App() {
           <span className="brand-name">Email Cleaner</span>
         </div>
         <ul className="navigation">
-          {pages.map((item) => (
+          {mainPages.map((item) => (
             <li key={item.name}>
               <button type="button" className={page === item.name ? "navigation-item active" : "navigation-item"} onClick={() => setPage(item.name)}>
                 <Icon name={item.icon} />
@@ -156,6 +175,38 @@ export default function App() {
               </button>
             </li>
           ))}
+          <li>
+            <button
+              type="button"
+              className={!settingsExpanded && isSettingsPage(page) ? "navigation-item active" : "navigation-item"}
+              aria-expanded={settingsExpanded}
+              onClick={() => setSettingsExpanded(!settingsExpanded)}
+            >
+              <Icon name="settings" />
+              Settings
+              <span className={settingsExpanded ? "navigation-chevron expanded" : "navigation-chevron"}>
+                <Icon name="chevron" size={16} />
+              </span>
+            </button>
+            {settingsExpanded && (
+              <ul className="navigation navigation-group">
+                {settingsPages.map((item) => (
+                  <li key={item.name}>
+                    <button type="button" className={page === item.name ? "navigation-item active" : "navigation-item"} onClick={() => setPage(item.name)}>
+                      <Icon name={item.icon} />
+                      {item.label}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </li>
+          <li>
+            <button type="button" className={page === helpPage.name ? "navigation-item active" : "navigation-item"} onClick={() => setPage(helpPage.name)}>
+              <Icon name={helpPage.icon} />
+              {helpPage.label}
+            </button>
+          </li>
         </ul>
         <div className="sidebar-footer" title={location}>
           Settings file
@@ -194,6 +245,14 @@ export default function App() {
           />
         )}
         {page === "moveBack" && <MoveBackPage />}
+        {page === "help" && (
+          <HelpPage
+            onOpen={(destination) => {
+              if (isSettingsPage(destination)) setSettingsExpanded(true);
+              setPage(destination);
+            }}
+          />
+        )}
         {page === "clean" && <CleanPage settings={settings} hasUnsavedChanges={hasUnsavedChanges} hasProblems={problems.length > 0} />}
 
         {(hasUnsavedChanges || saveError || savedMessage) && (

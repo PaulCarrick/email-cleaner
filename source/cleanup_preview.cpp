@@ -68,6 +68,7 @@ nlohmann::json actionToJson(const CleanupAction& action) {
     {"ruleFolder", action.ruleFolder},
     {"keptMessageAccountName", action.keptMessageAccountName},
     {"keptMessageIdentifier", action.keptMessageIdentifier},
+    {"keptMessageFolderIdentifier", action.keptMessageFolderIdentifier},
     {"matchPercent", action.matchPercent},
     {"identifier", message.identifier},
     {"accountName", message.accountName},
@@ -92,6 +93,7 @@ CleanupAction actionFromJson(const nlohmann::json& document) {
   action.ruleFolder = document.value("ruleFolder", std::string());
   action.keptMessageAccountName = document.value("keptMessageAccountName", std::string());
   action.keptMessageIdentifier = document.value("keptMessageIdentifier", std::string());
+  action.keptMessageFolderIdentifier = document.value("keptMessageFolderIdentifier", std::string());
   action.matchPercent = document.value("matchPercent", 100);
   EmailMessage& message = action.message;
   message.identifier = document.at("identifier").get<std::string>();

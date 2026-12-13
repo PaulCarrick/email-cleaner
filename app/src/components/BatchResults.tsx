@@ -8,6 +8,7 @@ const statusLabels: Record<ResultEntry["status"], { text: string; tone: "success
   moving: { text: "Moving…", tone: "accent" },
   moved: { text: "Moved", tone: "success" },
   partlyMoved: { text: "Partly moved", tone: "warning" },
+  skipped: { text: "Changed since the preview, left alone", tone: "neutral" },
   failed: { text: "Not moved", tone: "danger" },
 };
 

@@ -32,11 +32,14 @@ public:
 private:
   nlohmann::json startJob(const std::string& modeText, const std::string& period);
   void joinFinishedWorker();
+  // True when the job is a recent preview of this period, made with the settings as they are now.
+  bool previewIsReusable(const std::string& period) const;
 
   std::filesystem::path settingsPath;
   HttpClient httpClient;
   std::mutex jobMutex;
   std::shared_ptr<BatchJob> job;
+  std::string jobSettingsText;  // The settings file as it was when the job started.
   std::thread worker;
   bool shutdownRequested = false;
 };
