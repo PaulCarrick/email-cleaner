@@ -218,6 +218,7 @@ std::vector<CleanupAction> DuplicateFinder::findDuplicates(const std::vector<Ema
         action.reason = CleanupReason::Duplicate;
         action.keptMessageAccountName = messages[keeperIndex].accountName;
         action.keptMessageIdentifier = messages[keeperIndex].identifier;
+        action.keptMessageFolderIdentifier = messages[keeperIndex].folderIdentifier;
         action.matchPercent = matchPercentBetween(memberIndex, keeperIndex);
         actions.push_back(std::move(action));
       }

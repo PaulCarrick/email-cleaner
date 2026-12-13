@@ -149,6 +149,7 @@ public:
   std::vector<email_cleaner::EmailMessage> listMessages(const email_cleaner::MailFolder&) override { return {}; }
   // Messages that scans can find, kept until they are moved out of their folder.
   std::vector<email_cleaner::EmailMessage> scannable;
+  std::size_t scanCount = 0;  // Calls to listMessagesBetween.
 
   std::string addScannable(const std::string& folderIdentifier, email_cleaner::EmailMessage message) {
     message.identifier = addMessage(folderIdentifier, "raw " + message.subject);
@@ -162,6 +163,7 @@ public:
   std::vector<email_cleaner::EmailMessage> listMessagesBetween(const email_cleaner::MailFolder& folder,
                                                                std::chrono::sys_seconds start,
                                                                std::chrono::sys_seconds end) override {
+    ++scanCount;
     std::vector<email_cleaner::EmailMessage> found;
     for (const auto& message : scannable) {
       const auto stored = messages.find(message.identifier);

@@ -53,6 +53,19 @@ public:
   // or on its own thread once the scan has stopped.
   void moveFound();
 
+  // How long after a preview stops that Clean uses its results instead of scanning again.
+  static constexpr std::chrono::minutes previewReuseTime{60};
+
+  // True when this is a preview of the given period that finished or paused less than
+  // previewReuseTime ago, so Clean can act on what it found.
+  bool canCleanFromPreview(const std::string& period) const;
+
+  // Turns a stopped preview into a clean: moves what the preview found (leaving out anything
+  // ignored since, and skipping emails that are no longer where the preview saw them), records
+  // its windows as cleaned, and, when the preview was paused, cleans the rest. Blocks; run it on
+  // its own thread.
+  void cleanFromPreview();
+
   // Uses this judge in place of Gemini (for tests). Its requests are counted and logged like Gemini's.
   void useContentJudge(std::unique_ptr<ContentJudge> judge) { injectedJudge = std::move(judge); }
 
@@ -75,7 +88,7 @@ private:
     std::string kind;
     nlohmann::json details;
     std::string windowLabel;
-    std::string status;  // "found", "ignored", "moving", "moved", "partlyMoved" or "failed"
+    std::string status;  // "found", "ignored", "moving", "moved", "partlyMoved", "skipped" or "failed"
     std::vector<std::size_t> actionIndexes;  // into foundActions
     std::vector<std::string> messageKeys;
   };
@@ -103,7 +116,13 @@ private:
   void setState(const std::string& newState);
   void connect();
   std::vector<EmailMessage> scanWindow(const DateWindow& window);
-  std::string moveEntries(const std::vector<std::size_t>& entryIndexes);
+  // Works back from window to the oldest mail or the start of the period, until paused.
+  void scanFrom(DateWindow window);
+  // checkStillThere: first confirm that each email, and for duplicates the kept copy, is still
+  // where the scan saw it (for results found earlier, such as a preview's).
+  std::string moveEntries(const std::vector<std::size_t>& entryIndexes, bool checkStillThere);
+  bool isStillThere(const std::string& accountName, const std::string& messageIdentifier,
+                    const std::string& folderIdentifier);
   void moveFoundLocked();
   std::string windowLabel(const DateWindow& window) const;
 
@@ -130,6 +149,7 @@ private:
   std::vector<DateWindow> scannedWindows;
   std::map<std::size_t, std::size_t> windowIndexByEntry;
   std::vector<bool> windowHadFailures;
+  std::optional<DateWindow> resumeWindow;  // Where a paused run would go on.
 
   mutable std::mutex mutex;
   std::string state = "starting";
@@ -145,6 +165,8 @@ private:
   Progress progress;
   std::size_t movedCount = 0;
   std::size_t failedCount = 0;
+  std::size_t skippedCount = 0;
+  std::chrono::steady_clock::time_point stoppedAt{};
   std::atomic<bool> pauseRequested{false};
   std::atomic<bool> moveRequested{false};
   std::atomic<bool> busy{false};

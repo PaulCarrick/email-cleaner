@@ -51,6 +51,7 @@ struct CleanupAction {
   // For duplicates: the message that is kept in place of this one.
   std::string keptMessageAccountName;
   std::string keptMessageIdentifier;
+  std::string keptMessageFolderIdentifier;
   // For duplicates: how much of this body matches the kept copy's, from 0 to 100.
   int matchPercent = 100;
   // For rules: which rule matched, its action, and for Move the destination folder path.

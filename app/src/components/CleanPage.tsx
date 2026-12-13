@@ -76,6 +76,8 @@ export function CleanPage(props: { settings: Settings; hasUnsavedChanges: boolea
   const pageSize = status.resultsPerPage ?? settings.resultsPerPage;
   const busy = busyStates.includes(status.state);
   const blocked = props.hasUnsavedChanges || props.hasProblems || settings.accounts.length === 0;
+  // Right after a preview of the same mail, Clean moves what it found instead of scanning again.
+  const cleanUsesPreview = !busy && status.mode === "preview" && status.previewReusable === true && (status.period ?? "all") === period;
 
   const refresh = useCallback(async () => {
     try {
@@ -199,6 +201,13 @@ export function CleanPage(props: { settings: Settings; hasUnsavedChanges: boolea
               </>
             )}
           </div>
+          {cleanUsesPreview && !blocked && (
+            <span className="field-hint">
+              {status.state === "paused"
+                ? "Clean moves what the preview found without checking it again, then cleans the rest."
+                : "Clean moves what the preview found without checking your mail again."}
+            </span>
+          )}
           {props.hasUnsavedChanges && <span className="field-hint">Save your changes first.</span>}
           {!props.hasUnsavedChanges && props.hasProblems && <span className="field-hint">Fix the settings problems first.</span>}
         </div>
@@ -215,7 +224,7 @@ export function CleanPage(props: { settings: Settings; hasUnsavedChanges: boolea
             </h2>
             {status.mode === "preview" && (status.waitingToMove ?? 0) > 0 && (
               <button type="button" className="button primary" disabled={blocked || status.state === "moving"} onClick={() => act(moveFoundResults)}>
-                <Icon name="play" /> Move {status.waitingToMove} {status.waitingToMove === 1 ? "email" : "emails"} found so far
+                <Icon name="play" /> Move {status.waitingToMove} {status.waitingToMove === 1 ? "email" : "emails"} found{busy ? " so far" : ""}
               </button>
             )}
           </div>
@@ -257,6 +266,11 @@ export function CleanPage(props: { settings: Settings; hasUnsavedChanges: boolea
           {busy && status.progress && <ProgressPanel status={status} />}
           {status.state === "paused" && <div className="muted">Paused. The next run continues where this one stopped.</div>}
           {status.state === "failed" && <div className="notice danger">{status.error}</div>}
+          {(status.skippedCount ?? 0) > 0 && (
+            <div className="notice">
+              {status.skippedCount} {status.skippedCount === 1 ? "email was" : "emails were"} left alone because {status.skippedCount === 1 ? "it" : "they"}, or the copy that stays, changed on the server since the preview.
+            </div>
+          )}
           {(status.failedCount ?? 0) > 0 && (
             <div className="notice danger">
               {status.failedCount} {status.failedCount === 1 ? "email" : "emails"} could not be moved. Their {windowName}s will be checked again next time.

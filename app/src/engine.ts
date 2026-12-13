@@ -73,6 +73,10 @@ export interface JobStatus {
   ignoredCount?: number;
   movedCount?: number;
   failedCount?: number;
+  // Emails a move left alone because they, or the copy that stays, changed since the preview.
+  skippedCount?: number;
+  // Whether Clean would act on this preview's results instead of scanning again.
+  previewReusable?: boolean;
   log?: string[];
   logLineCount?: number;
   progress?: {
@@ -96,7 +100,7 @@ export interface ResultEntry {
   index: number;
   kind: "duplicate" | "verificationCode" | "rule";
   window: string;
-  status: "found" | "ignored" | "moving" | "moved" | "partlyMoved" | "failed";
+  status: "found" | "ignored" | "moving" | "moved" | "partlyMoved" | "skipped" | "failed";
   details: PreviewGroup | PreviewCopy;
 }
 
@@ -401,6 +405,11 @@ function previewService(request: Record<string, unknown>): ServiceResponse {
   const total = windowsScanned * 4;
   switch (request.command) {
     case "start":
+      if (request.mode === "clean" && previewJob.mode === "preview" && finished) {
+        previewJob.mode = "clean";
+        previewJob.moved = true;
+        return { ok: true };
+      }
       previewJob.mode = request.mode as "preview" | "clean";
       previewJob.startedAt = Date.now();
       previewJob.paused = false;
@@ -443,6 +452,7 @@ function previewService(request: Record<string, unknown>): ServiceResponse {
           waitingToMove: total - moved,
           movedCount: moved,
           failedCount: 0,
+          previewReusable: previewJob.mode === "preview" && finished,
           progress: {
             phase: finished ? "" : "scanning",
             account: "paul.j.carrick@gmail.com",

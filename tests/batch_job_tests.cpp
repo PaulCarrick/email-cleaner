@@ -259,3 +259,97 @@ TEST(BatchJobTests, SmartMatchingLogsWithoutDeadlocking) {
   EXPECT_NE(status.value("state", std::string()), "failed") << status.dump();
   EXPECT_GT(status["progress"].value("geminiRequests", 0), 0) << status.dump();
 }
+
+
+namespace {
+
+// The identifier of the scannable message with this subject and received time.
+std::string findScannable(const FakeMailProvider& provider, const std::string& subject, const std::string& received) {
+  for (const auto& message : provider.scannable) {
+    if (message.subject == subject && message.receivedTime == email_cleaner::parseIsoTimestamp(received)) {
+      return message.identifier;
+    }
+  }
+  return {};
+}
+
+}  // namespace
+
+TEST(BatchJobTests, CleanAfterAPreviewMovesItsResultsWithoutScanningAgain) {
+  BatchFixture fixture("clean-from-preview");
+  auto job = fixture.makeJob(email_cleaner::BatchMode::Preview);
+  job.run();
+  EXPECT_TRUE(job.canCleanFromPreview("all"));
+  EXPECT_FALSE(job.canCleanFromPreview("week"));  // A different period needs its own scan.
+  const std::size_t scansBefore = fixture.master->scanCount + fixture.other->scanCount;
+
+  job.cleanFromPreview();
+  const auto status = job.status();
+  EXPECT_EQ(status["state"], "finished");
+  EXPECT_EQ(status["mode"], "clean");
+  EXPECT_EQ(status["movedCount"], 3);
+  EXPECT_EQ(status["skippedCount"], 0);
+  EXPECT_EQ(fixture.master->scanCount + fixture.other->scanCount, scansBefore);
+  EXPECT_EQ(fixture.master->countIn("Cleanup"), 3u);
+  EXPECT_FALSE(job.canCleanFromPreview("all"));  // It is a clean now.
+
+  // The preview's past windows are now recorded as cleaned.
+  const auto thisWeek = email_cleaner::windowContaining(thursdayNoon, email_cleaner::WindowSize::Week);
+  email_cleaner::ProcessedRanges ranges(fixture.directory / "processed-ranges.json");
+  EXPECT_TRUE(ranges.covers(email_cleaner::windowBefore(thisWeek, email_cleaner::WindowSize::Week)));
+}
+
+TEST(BatchJobTests, CleanAfterAPreviewLeavesOutMatchesIgnoredSince) {
+  BatchFixture fixture("clean-from-preview-ignored");
+  auto job = fixture.makeJob(email_cleaner::BatchMode::Preview);
+  job.run();
+  EXPECT_TRUE(job.setIgnored(0, true));
+  job.cleanFromPreview();
+  EXPECT_EQ(job.results(0, 1)["entries"][0]["status"], "ignored");
+  EXPECT_EQ(job.status()["movedCount"], 2);
+}
+
+TEST(BatchJobTests, CleanAfterAPreviewSkipsMailThatChangedOnTheServer) {
+  BatchFixture fixture("clean-from-preview-changed");
+  auto job = fixture.makeJob(email_cleaner::BatchMode::Preview);
+  job.run();
+  // Since the preview: the copy in "other" this week was deleted, and the kept copy of the
+  // earlier duplicate pair was moved to another folder.
+  fixture.other->messages.erase(findScannable(*fixture.other, "Hi", "2026-12-09T12:05:00Z"));
+  const std::string keptEarlier = findScannable(*fixture.master, "Old", "2026-11-25T12:00:00Z");
+  fixture.master->messages[keptEarlier].folderIdentifier = "Archive";
+  const std::string copyEarlier = findScannable(*fixture.master, "Old", "2026-11-25T13:00:00Z");
+
+  job.cleanFromPreview();
+  const auto status = job.status();
+  EXPECT_EQ(status["movedCount"], 1);  // Only the verification code.
+  EXPECT_EQ(status["skippedCount"], 2);
+  EXPECT_EQ(status["failedCount"], 0);
+  EXPECT_EQ(fixture.master->messages.at(copyEarlier).folderIdentifier, "INBOX");  // Left in place.
+
+  // The week whose kept copy went away is checked again next time.
+  const auto thisWeek = email_cleaner::windowContaining(thursdayNoon, email_cleaner::WindowSize::Week);
+  const auto twoWeeksBack = email_cleaner::windowBefore(email_cleaner::windowBefore(thisWeek, email_cleaner::WindowSize::Week),
+                                                        email_cleaner::WindowSize::Week);
+  email_cleaner::ProcessedRanges ranges(fixture.directory / "processed-ranges.json");
+  EXPECT_FALSE(ranges.covers(twoWeeksBack));
+}
+
+TEST(BatchJobTests, CleanAfterAPausedPreviewCleansTheRest) {
+  BatchFixture fixture("clean-from-paused-preview");
+  auto job = fixture.makeJob(email_cleaner::BatchMode::Preview);
+  job.requestPause();
+  job.run();
+  EXPECT_EQ(job.status()["state"], "paused");
+  EXPECT_TRUE(job.canCleanFromPreview("all"));
+  job.cleanFromPreview();
+  EXPECT_EQ(job.status()["state"], "finished");
+  EXPECT_EQ(job.status()["movedCount"], 3);
+}
+
+TEST(BatchJobTests, OnlyAPreviewCanBeCleanedFrom) {
+  BatchFixture fixture("clean-is-not-reused");
+  auto job = fixture.makeJob(email_cleaner::BatchMode::Clean);
+  job.run();
+  EXPECT_FALSE(job.canCleanFromPreview("all"));
+}

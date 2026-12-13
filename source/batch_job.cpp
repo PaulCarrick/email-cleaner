@@ -124,6 +124,7 @@ void BatchJob::setState(const std::string& newState) {
   state = newState;
   if (newState == "finished" || newState == "paused" || newState == "failed") {
     progress.phase.clear();
+    stoppedAt = std::chrono::steady_clock::now();
   }
 }
 
@@ -296,9 +297,19 @@ std::vector<EmailMessage> BatchJob::scanWindow(const DateWindow& window) {
   return messages;
 }
 
-std::string BatchJob::moveEntries(const std::vector<std::size_t>& entryIndexes) {
+bool BatchJob::isStillThere(const std::string& accountName, const std::string& messageIdentifier,
+                            const std::string& folderIdentifier) {
+  const auto provider = providers.find(accountName);
+  if (provider == providers.end() || messageIdentifier.empty() || folderIdentifier.empty()) {
+    return false;
+  }
+  return provider->second->findMessage(messageIdentifier, folderIdentifier).has_value();
+}
+
+std::string BatchJob::moveEntries(const std::vector<std::size_t>& entryIndexes, bool checkStillThere) {
   std::size_t windowMoved = 0;
   std::size_t windowFailed = 0;
+  std::size_t windowSkipped = 0;
   {
     std::lock_guard lock(mutex);
     progress.phase = "moving";
@@ -315,15 +326,36 @@ std::string BatchJob::moveEntries(const std::vector<std::size_t>& entryIndexes) 
     {
       std::lock_guard lock(mutex);
       if (entries[entryIndex].status != "found") {
-        continue;
+        continue;  // Ignored, or already moved.
       }
       actionIndexes = entries[entryIndex].actionIndexes;
       entries[entryIndex].status = "moving";
     }
     std::size_t entryMoved = 0;
+    std::size_t entrySkipped = 0;
+    bool keptCopyGone = false;
     for (const std::size_t actionIndex : actionIndexes) {
       const CleanupAction& action = foundActions[actionIndex];
       try {
+        if (checkStillThere) {
+          // A duplicate only moves while the copy that stays is still there, so mail deleted or
+          // moved since the scan never leaves the user without any copy in place.
+          if (action.reason == CleanupReason::Duplicate &&
+              !isStillThere(action.keptMessageAccountName, action.keptMessageIdentifier,
+                            action.keptMessageFolderIdentifier)) {
+            keptCopyGone = true;
+            ++entrySkipped;
+            log("Skipped \"" + action.message.subject.substr(0, 80) + "\" in " + accountAddress(action.message.accountName) +
+                ": the copy that would stay is gone or was moved since the preview");
+            continue;
+          }
+          if (!isStillThere(action.message.accountName, action.message.identifier, action.message.folderIdentifier)) {
+            ++entrySkipped;
+            log("Skipped \"" + action.message.subject.substr(0, 80) + "\" in " + accountAddress(action.message.accountName) +
+                ": it is no longer in " + action.message.folderPath);
+            continue;
+          }
+        }
         mover->moveToDuplicates(action);
         ++entryMoved;
         std::string line;
@@ -343,19 +375,27 @@ std::string BatchJob::moveEntries(const std::vector<std::size_t>& entryIndexes) 
             action.message.subject + ": " + moveError.what());
       }
     }
-    const std::size_t entryFailed = actionIndexes.size() - entryMoved;
+    const std::size_t entryFailed = actionIndexes.size() - entryMoved - entrySkipped;
     windowMoved += entryMoved;
     windowFailed += entryFailed;
+    windowSkipped += entrySkipped;
     std::lock_guard lock(mutex);
     movedCount += entryMoved;
     failedCount += entryFailed;
-    entries[entryIndex].status = entryFailed == 0 ? "moved" : (entryMoved == 0 ? "failed" : "partlyMoved");
+    skippedCount += entrySkipped;
+    if (entryFailed > 0) {
+      entries[entryIndex].status = entryMoved == 0 ? "failed" : "partlyMoved";
+    } else {
+      entries[entryIndex].status = entryMoved > 0 ? "moved" : "skipped";
+    }
+    // A window with a failure, or with duplicates whose kept copy went away, is checked again next time.
     const auto windowIterator = windowIndexByEntry.find(entryIndex);
-    if (entryFailed > 0 && windowIterator != windowIndexByEntry.end()) {
+    if ((entryFailed > 0 || keptCopyGone) && windowIterator != windowIndexByEntry.end()) {
       windowHadFailures[windowIterator->second] = true;
     }
   }
-  return std::to_string(windowMoved) + " moved" + (windowFailed > 0 ? ", " + std::to_string(windowFailed) + " failed" : "");
+  return std::to_string(windowMoved) + " moved" + (windowFailed > 0 ? ", " + std::to_string(windowFailed) + " failed" : "") +
+         (windowSkipped > 0 ? ", " + std::to_string(windowSkipped) + " skipped" : "");
 }
 
 void BatchJob::moveFoundLocked() {
@@ -370,7 +410,7 @@ void BatchJob::moveFoundLocked() {
     }
   }
   if (!foundEntries.empty()) {
-    log("Moving " + std::to_string(foundEntries.size()) + " previewed results: " + moveEntries(foundEntries));
+    log("Moving " + std::to_string(foundEntries.size()) + " previewed results: " + moveEntries(foundEntries, true));
   }
   // Every window looked at so far is now done, unless something in it failed or it is still open.
   for (std::size_t windowIndex = 0; windowIndex < scannedWindows.size(); ++windowIndex) {
@@ -406,135 +446,180 @@ void BatchJob::run() {
     setState("connecting");
     connect();
     setState(pauseRequested ? "pausing" : "running");
-
-    const DuplicateFinder duplicateFinder(settings.masterAccount, contentJudge.get(), settings.matchThreshold,
-                                          settings.gemini.smartMatchLevel);
-    const VerificationCodeDetector verificationDetector(
-      settings.verificationPhrases, std::chrono::days(settings.verificationCodeMaximumAgeDays), contentJudge.get());
-
-    DateWindow window = windowContaining(currentTime, windowSize);
-    while (true) {
-      if (mode == BatchMode::Preview && moveRequested) {
-        moveFoundLocked();
-      }
-      if (pauseRequested) {
-        log("Paused. The next run continues from here.");
-        setState("paused");
-        break;
-      }
-      std::chrono::sys_seconds oldest;
-      {
-        std::lock_guard lock(mutex);
-        oldest = oldestMail;
-      }
-      if (periodStart && window.end <= *periodStart) {
-        log("Reached the start of the chosen period (the last " + periodName + ").");
-        if (mode == BatchMode::Preview && moveRequested) {
-          moveFoundLocked();
-        }
-        setState("finished");
-        break;
-      }
-      if (oldest == std::chrono::sys_seconds{} || window.end <= oldest) {
-        log("Reached the oldest mail.");
-        if (mode == BatchMode::Preview && moveRequested) {
-          moveFoundLocked();
-        }
-        setState("finished");
-        break;
-      }
-
-      const bool isOpenWindow = window.contains(currentTime);
-      if (!isOpenWindow && processedRanges.covers(window)) {
-        std::lock_guard lock(mutex);
-        ++windowsSkipped;
-        window = windowBefore(window, windowSize);
-        continue;
-      }
-
-      // The window that holds the start of a chosen period is only scanned from that point, and
-      // is not recorded as cleaned, so a later full run still covers the rest of it.
-      DateWindow scanned = window;
-      const bool partial = periodStart && *periodStart > window.start;
-      if (partial) {
-        scanned.start = *periodStart;
-      }
-      // Labels end today rather than at the end of the current week or month.
-      scanned.end = std::min(scanned.end, windowContaining(currentTime, WindowSize::Day).end);
-      {
-        std::lock_guard lock(mutex);
-        currentWindow = scanned;
-      }
-      auto messages = scanWindow(scanned);
-      if (periodStart) {
-        // The server searches by whole days in its own time zone; keep exactly the chosen period.
-        std::erase_if(messages, [&](const EmailMessage& message) { return message.receivedTime < *periodStart; });
-      }
-      setPhase("matching");
-      log("Matching " + std::to_string(messages.size()) + " messages from " + windowLabel(scanned) + "…");
-      // Flagged email can be protected from duplicate and verification-code cleaning; rules see all.
-      std::vector<EmailMessage> cleanable;
-      for (const auto& message : messages) {
-        if (!(settings.protectFlaggedEmails && message.isFlagged)) {
-          cleanable.push_back(message);
-        }
-      }
-      // Matching runs without the lock: Gemini's progress is logged as it goes, and log() takes
-      // the lock itself.
-      const auto ruleActions = RuleEngine(settings.rules, currentTime).apply(messages);
-      const auto cleanupActions =
-        MailboxCleaner::mergeActions(duplicateFinder.findDuplicates(cleanable),
-                                     verificationDetector.findOldVerificationCodes(cleanable, currentTime));
-      std::vector<CleanupAction> actions;
-      {
-        std::lock_guard lock(mutex);  // The ignore list changes when the user ticks Ignore.
-        // Rules are checked in the same pass; an email a rule acts on is not also moved as a duplicate.
-        actions = giveRulesPriority(ignoreList.removeIgnored(ruleActions, messages),
-                                    ignoreList.removeIgnored(cleanupActions, messages));
-      }
-      auto windowEntries = buildPreviewEntries(actions, messages, settings);
-
-      const std::size_t windowIndex = scannedWindows.size();
-      scannedWindows.push_back(window);
-      windowHadFailures.push_back(partial);  // A partly scanned window is never recorded as cleaned.
-      std::vector<std::size_t> newEntryIndexes;
-      {
-        std::lock_guard lock(mutex);
-        const std::size_t actionOffset = foundActions.size();
-        for (auto action : actions) {
-          action.message.bodyText.clear();  // Bodies are only needed while matching.
-          foundActions.push_back(std::move(action));
-        }
-        for (auto& previewEntry : windowEntries) {
-          Entry entry{previewEntry.kind, std::move(previewEntry.details), windowLabel(scanned), "found", {},
-                      std::move(previewEntry.messageKeys)};
-          for (const std::size_t actionIndex : previewEntry.actionIndexes) {
-            entry.actionIndexes.push_back(actionOffset + actionIndex);
-          }
-          newEntryIndexes.push_back(entries.size());
-          windowIndexByEntry[entries.size()] = windowIndex;
-          entries.push_back(std::move(entry));
-        }
-        ++windowsScanned;
-      }
-
-      std::string summary = std::to_string(messages.size()) + " messages, " + std::to_string(actions.size()) + " to move";
-      if (mode == BatchMode::Clean) {
-        summary += ": " + moveEntries(newEntryIndexes);
-        if (!windowHadFailures[windowIndex] && !isOpenWindow) {
-          processedRanges.add(window);
-        }
-      }
-      log(windowLabel(scanned) + ": " + summary);
-      window = windowBefore(window, windowSize);
-    }
+    scanFrom(windowContaining(currentTime, windowSize));
   } catch (const std::exception& runError) {
     log(std::string("Error: ") + runError.what());
     std::lock_guard lock(mutex);
     state = "failed";
     error = runError.what();
+    stoppedAt = std::chrono::steady_clock::now();
   }
   busy = false;
+}
+
+bool BatchJob::canCleanFromPreview(const std::string& period) const {
+  std::lock_guard lock(mutex);
+  const std::string requestedPeriod = period == "day" || period == "week" || period == "month" ? period : "all";
+  return mode == BatchMode::Preview && (state == "finished" || state == "paused") && !busy &&
+         requestedPeriod == periodName && std::chrono::steady_clock::now() - stoppedAt < previewReuseTime;
+}
+
+void BatchJob::cleanFromPreview() {
+  std::lock_guard work(workMutex);
+  busy = true;
+  pauseRequested = false;
+  {
+    std::lock_guard lock(mutex);
+    mode = BatchMode::Clean;
+    state = "moving";
+    error.clear();
+  }
+  try {
+    log("Cleaning with the preview's results, without scanning again.");
+    if (!mover) {
+      connect();
+    }
+    moveFoundLocked();
+    if (resumeWindow) {
+      log("The preview was paused; cleaning the rest.");
+      setState("running");
+      scanFrom(*resumeWindow);
+    } else {
+      setState("finished");
+    }
+  } catch (const std::exception& cleanError) {
+    log(std::string("Error: ") + cleanError.what());
+    std::lock_guard lock(mutex);
+    state = "failed";
+    error = cleanError.what();
+    stoppedAt = std::chrono::steady_clock::now();
+  }
+  busy = false;
+}
+
+void BatchJob::scanFrom(DateWindow window) {
+  const DuplicateFinder duplicateFinder(settings.masterAccount, contentJudge.get(), settings.matchThreshold,
+                                        settings.gemini.smartMatchLevel);
+  const VerificationCodeDetector verificationDetector(
+    settings.verificationPhrases, std::chrono::days(settings.verificationCodeMaximumAgeDays), contentJudge.get());
+
+  resumeWindow.reset();
+  while (true) {
+    if (mode == BatchMode::Preview && moveRequested) {
+      moveFoundLocked();
+    }
+    if (pauseRequested) {
+      log("Paused. The next run continues from here.");
+      resumeWindow = window;
+      setState("paused");
+      break;
+    }
+    std::chrono::sys_seconds oldest;
+    {
+      std::lock_guard lock(mutex);
+      oldest = oldestMail;
+    }
+    if (periodStart && window.end <= *periodStart) {
+      log("Reached the start of the chosen period (the last " + periodName + ").");
+      if (mode == BatchMode::Preview && moveRequested) {
+        moveFoundLocked();
+      }
+      setState("finished");
+      break;
+    }
+    if (oldest == std::chrono::sys_seconds{} || window.end <= oldest) {
+      log("Reached the oldest mail.");
+      if (mode == BatchMode::Preview && moveRequested) {
+        moveFoundLocked();
+      }
+      setState("finished");
+      break;
+    }
+
+    const bool isOpenWindow = window.contains(currentTime);
+    if (!isOpenWindow && processedRanges.covers(window)) {
+      std::lock_guard lock(mutex);
+      ++windowsSkipped;
+      window = windowBefore(window, windowSize);
+      continue;
+    }
+
+    // The window that holds the start of a chosen period is only scanned from that point, and
+    // is not recorded as cleaned, so a later full run still covers the rest of it.
+    DateWindow scanned = window;
+    const bool partial = periodStart && *periodStart > window.start;
+    if (partial) {
+      scanned.start = *periodStart;
+    }
+    // Labels end today rather than at the end of the current week or month.
+    scanned.end = std::min(scanned.end, windowContaining(currentTime, WindowSize::Day).end);
+    {
+      std::lock_guard lock(mutex);
+      currentWindow = scanned;
+    }
+    auto messages = scanWindow(scanned);
+    if (periodStart) {
+      // The server searches by whole days in its own time zone; keep exactly the chosen period.
+      std::erase_if(messages, [&](const EmailMessage& message) { return message.receivedTime < *periodStart; });
+    }
+    setPhase("matching");
+    log("Matching " + std::to_string(messages.size()) + " messages from " + windowLabel(scanned) + "…");
+    // Flagged email can be protected from duplicate and verification-code cleaning; rules see all.
+    std::vector<EmailMessage> cleanable;
+    for (const auto& message : messages) {
+      if (!(settings.protectFlaggedEmails && message.isFlagged)) {
+        cleanable.push_back(message);
+      }
+    }
+    // Matching runs without the lock: Gemini's progress is logged as it goes, and log() takes
+    // the lock itself.
+    const auto ruleActions = RuleEngine(settings.rules, currentTime).apply(messages);
+    const auto cleanupActions =
+      MailboxCleaner::mergeActions(duplicateFinder.findDuplicates(cleanable),
+                                   verificationDetector.findOldVerificationCodes(cleanable, currentTime));
+    std::vector<CleanupAction> actions;
+    {
+      std::lock_guard lock(mutex);  // The ignore list changes when the user ticks Ignore.
+      // Rules are checked in the same pass; an email a rule acts on is not also moved as a duplicate.
+      actions = giveRulesPriority(ignoreList.removeIgnored(ruleActions, messages),
+                                  ignoreList.removeIgnored(cleanupActions, messages));
+    }
+    auto windowEntries = buildPreviewEntries(actions, messages, settings);
+
+    const std::size_t windowIndex = scannedWindows.size();
+    scannedWindows.push_back(window);
+    windowHadFailures.push_back(partial);  // A partly scanned window is never recorded as cleaned.
+    std::vector<std::size_t> newEntryIndexes;
+    {
+      std::lock_guard lock(mutex);
+      const std::size_t actionOffset = foundActions.size();
+      for (auto action : actions) {
+        action.message.bodyText.clear();  // Bodies are only needed while matching.
+        foundActions.push_back(std::move(action));
+      }
+      for (auto& previewEntry : windowEntries) {
+        Entry entry{previewEntry.kind, std::move(previewEntry.details), windowLabel(scanned), "found", {},
+                    std::move(previewEntry.messageKeys)};
+        for (const std::size_t actionIndex : previewEntry.actionIndexes) {
+          entry.actionIndexes.push_back(actionOffset + actionIndex);
+        }
+        newEntryIndexes.push_back(entries.size());
+        windowIndexByEntry[entries.size()] = windowIndex;
+        entries.push_back(std::move(entry));
+      }
+      ++windowsScanned;
+    }
+
+    std::string summary = std::to_string(messages.size()) + " messages, " + std::to_string(actions.size()) + " to move";
+    if (mode == BatchMode::Clean) {
+      summary += ": " + moveEntries(newEntryIndexes, false);
+      if (!windowHadFailures[windowIndex] && !isOpenWindow) {
+        processedRanges.add(window);
+      }
+    }
+    log(windowLabel(scanned) + ": " + summary);
+    window = windowBefore(window, windowSize);
+  }
 }
 
 nlohmann::json BatchJob::status() const {
@@ -576,6 +661,7 @@ nlohmann::json BatchJob::status() const {
     {"ignoredCount", ignoredCount},
     {"movedCount", movedCount},
     {"failedCount", failedCount},
+    {"skippedCount", skippedCount},
     {"progress",
      {{"phase", progress.phase},
       {"account", progress.account},
