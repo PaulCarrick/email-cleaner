@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { AccountsPage } from "./components/AccountsPage";
+import { HelpPage } from "./components/HelpPage";
 import { CleanPage } from "./components/CleanPage";
 import { MoveBackPage } from "./components/MoveBackPage";
 import { RulesPage } from "./components/RulesPage";
@@ -25,7 +26,7 @@ import {
   type Settings,
 } from "./settings";
 
-type PageName = "accounts" | "rules" | "smart" | "clean" | "moveBack";
+type PageName = "accounts" | "rules" | "smart" | "clean" | "moveBack" | "help";
 
 type NavigationEntry = { name: PageName; label: string; icon: string };
 
@@ -41,6 +42,8 @@ const settingsPages: NavigationEntry[] = [
   { name: "rules", label: "Cleaning rules", icon: "rules" },
   { name: "smart", label: "Smart matching", icon: "sparkle" },
 ];
+
+const helpPage: NavigationEntry = { name: "help", label: "Help", icon: "help" };
 
 const isSettingsPage = (name: PageName) => settingsPages.some((entry) => entry.name === name);
 
@@ -198,6 +201,12 @@ export default function App() {
               </ul>
             )}
           </li>
+          <li>
+            <button type="button" className={page === helpPage.name ? "navigation-item active" : "navigation-item"} onClick={() => setPage(helpPage.name)}>
+              <Icon name={helpPage.icon} />
+              {helpPage.label}
+            </button>
+          </li>
         </ul>
         <div className="sidebar-footer" title={location}>
           Settings file
@@ -236,6 +245,14 @@ export default function App() {
           />
         )}
         {page === "moveBack" && <MoveBackPage />}
+        {page === "help" && (
+          <HelpPage
+            onOpen={(destination) => {
+              if (isSettingsPage(destination)) setSettingsExpanded(true);
+              setPage(destination);
+            }}
+          />
+        )}
         {page === "clean" && <CleanPage settings={settings} hasUnsavedChanges={hasUnsavedChanges} hasProblems={problems.length > 0} />}
 
         {(hasUnsavedChanges || saveError || savedMessage) && (

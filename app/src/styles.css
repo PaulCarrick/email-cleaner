@@ -556,3 +556,27 @@ code { font-family: var(--mono); }
 .period-field { display: flex; align-items: center; gap: 10px; justify-self: end; }
 .period-field .select { width: 170px; }
 .master-choice { margin-top: 2px; }
+
+/* Help */
+.help-section { scroll-margin-top: 20px; }
+.help-section p, .help-section ul, .help-section ol { margin: 0; }
+.help-section ul, .help-section ol { padding-left: 20px; display: grid; gap: 6px; }
+.help-section strong { color: var(--text-h); font-weight: 600; }
+.help-section code { font-size: 12.5px; padding: 1px 5px; border-radius: 5px; background: var(--surface-sunken); }
+.help-contents ol { margin: 0; padding-left: 20px; columns: 2; column-gap: 32px; }
+.help-contents li { padding: 2px 0; break-inside: avoid; }
+.help-figure { margin: 4px 0; display: grid; gap: 8px; justify-items: center; }
+.help-figure img {
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  box-shadow: var(--shadow);
+}
+.help-figure.narrow img { max-width: 260px; }
+.help-figure figcaption { font-size: 12.5px; text-align: center; }
+.help-open { justify-self: start; display: inline-flex; align-items: center; gap: 4px; }
+.help-questions { margin: 0; display: grid; gap: 4px; }
+.help-questions dt { color: var(--text-h); font-weight: 600; margin-top: 8px; }
+.help-questions dt:first-child { margin-top: 0; }
+.help-questions dd { margin: 0; }

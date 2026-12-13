@@ -157,6 +157,11 @@ npx tauri build --bundles app   # build "Email Cleaner.app"
 Building the app needs Node.js and Rust (`brew install node rust`). `npm run dev` alone opens the
 front end in a browser with sample data, which is handy for design work.
 
+The app's **Help** page (in the sidebar) explains every feature for everyday users, with a picture
+of each screen. The pictures in `app/src/help` are taken from that browser version with made-up
+accounts and emails, so no real address appears in them. After changing a screen, take them again
+with `node scripts/capture-help-screenshots.mjs` from `app/` (needs Node.js 22 and Google Chrome).
+
 ### Windows installer
 
 Every push and pull request runs the **Build** workflow (`.github/workflows/build.yml`) on GitHub,

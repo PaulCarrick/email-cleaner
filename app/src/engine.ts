@@ -354,6 +354,29 @@ export function findDeviceSignIn(line: string): BrowserSignIn | null {
 // A pretend background run: a few results arrive every second, window by window.
 const previewJob = { mode: "preview" as "preview" | "clean", period: "all" as RunPeriod, startedAt: 0, paused: false, moved: false, ignored: new Set<number>() };
 
+// Made-up emails for the stand-in's duplicate groups.
+const duplicateSamples = [
+  { sender: "newsletter@bakery.example", subject: "This week at the bakery", lines: ["Hi Alex,", "Fresh sourdough is back on Saturday mornings.", "See you soon!"] },
+  { sender: "jordan@mail.example", subject: "Dinner on Friday?", lines: ["Hi Alex,", "Are we still on for dinner on Friday at 7?", "Jordan"] },
+  { sender: "statements@bank.example", subject: "Your statement is ready", lines: ["Your November statement is ready to view.", "Sign in to your account to see it."] },
+  { sender: "orders@shop.example", subject: "Your order has shipped", lines: ["Your order has shipped!", "Track your package: Order 1123-4471", "Arriving Thursday"] },
+];
+
+function duplicateSample(index: number): PreviewGroup {
+  const sample = duplicateSamples[index % duplicateSamples.length];
+  const inOneAccount = index % 5 === 4;
+  return {
+    accounts: inOneAccount ? ["alex@outlook.example"] : ["alex@outlook.example", "alex@gmail.example"],
+    bodyLines: sample.lines,
+    copies: [
+      { account: "alex-outlook", accountAddress: "alex@outlook.example", sender: sample.sender, subject: sample.subject, folder: "Inbox", received: "2026-11-20T14:02:00Z", kept: true },
+      inOneAccount
+        ? { account: "alex-outlook", accountAddress: "alex@outlook.example", sender: sample.sender, subject: sample.subject, folder: "Archive", received: "2026-11-20T14:02:00Z", kept: false, matchPercent: 100 }
+        : { account: "alex-gmail", accountAddress: "alex@gmail.example", sender: sample.sender, subject: sample.subject, folder: "INBOX", received: "2026-11-20T14:03:00Z", kept: false, matchPercent: index % 3 === 0 ? 100 : 94 - (index % 4) },
+    ],
+  };
+}
+
 function previewEntries(count: number): ResultEntry[] {
   const entries: ResultEntry[] = [];
   for (let index = 0; index < count; index++) {
@@ -366,7 +389,7 @@ function previewEntries(count: number): ResultEntry[] {
         kind: "rule",
         window,
         status,
-        details: { account: "paul", accountAddress: "paul.j.carrick@gmail.com", sender: "deals@store.example", subject: "Flash sale ends tonight", folder: "INBOX", received: "2026-11-21T08:00:00Z", kept: false, ruleName: "Store promotions", action: "archive" },
+        details: { account: "alex-gmail", accountAddress: "alex@gmail.example", sender: "deals@store.example", subject: "Flash sale ends tonight", folder: "INBOX", received: "2026-11-21T08:00:00Z", kept: false, ruleName: "Store promotions", action: "archive" },
       });
       continue;
     }
@@ -377,21 +400,14 @@ function previewEntries(count: number): ResultEntry[] {
             kind: "verificationCode",
             window,
             status,
-            details: { account: "paul", accountAddress: "paul.j.carrick@gmail.com", sender: "no-reply@accounts.example", subject: `Your verification code is ${400000 + index}`, folder: "INBOX", received: "2026-11-02T08:00:00Z", kept: false },
+            details: { account: "alex-gmail", accountAddress: "alex@gmail.example", sender: "no-reply@accounts.example", subject: `Your verification code is ${400000 + index}`, folder: "INBOX", received: "2026-11-02T08:00:00Z", kept: false },
           }
         : {
             index,
             kind: "duplicate",
             window,
             status,
-            details: {
-              accounts: ["paul.j.carrick@gmail.com", "paul@freestudy.bible"],
-              bodyLines: ["Hi Paul,", `This is test message number ${index + 1}.`, "End of test."],
-              copies: [
-                { account: "paul", accountAddress: "paul.j.carrick@gmail.com", sender: "paul@example.com", subject: `Test #${index + 1}`, folder: "INBOX", received: "2026-11-20T14:02:00Z", kept: true },
-                { account: "study", accountAddress: "paul@freestudy.bible", sender: "paulandvirginiacarrick@gmail.com", subject: `Test #${index + 1} (copy)`, folder: "INBOX", received: "2026-11-20T14:03:00Z", kept: false, matchPercent: index % 3 === 0 ? 100 : 94 - (index % 4) },
-              ],
-            },
+            details: duplicateSample(index),
           },
     );
   }
@@ -458,7 +474,7 @@ function previewService(request: Record<string, unknown>): ServiceResponse {
           previewReusable: previewJob.mode === "preview" && finished,
           progress: {
             phase: finished ? "" : "scanning",
-            account: "paul.j.carrick@gmail.com",
+            account: "alex@gmail.example",
             folder: "INBOX",
             folderDone: Math.floor((elapsed * 37) % 300),
             folderTotal: 300,
@@ -472,8 +488,8 @@ function previewService(request: Record<string, unknown>): ServiceResponse {
             moveTotal: 0,
           },
           log: [
-            'Connected to "paul" (paul.j.carrick@gmail.com at imap.gmail.com)',
-            ...Array.from({ length: Math.floor(elapsed * 3.7) }, (_, line) => `paul.j.carrick@gmail.com › INBOX: ${(line + 1) * 10} of 300 · "Your weekly roundup of deals" from news@shop.example · 2026-11-25T14:02:00Z`),
+            'Connected to "alex-gmail" (alex@gmail.example at imap.gmail.com)',
+            ...Array.from({ length: Math.floor(elapsed * 3.7) }, (_, line) => `alex@gmail.example › INBOX: ${(line + 1) * 10} of 300 · "Your weekly roundup of deals" from news@shop.example · 2026-11-25T14:02:00Z`),
           ],
         },
       };
@@ -496,7 +512,7 @@ async function previewEngine(engineArguments: string[], streamIdentifier?: strin
   const ok = (standard_output: string): EngineResult => ({ exit_code: 0, standard_output, standard_error: "" });
   switch (engineArguments[0]) {
     case "secret-status":
-      return ok(JSON.stringify({ gemini: true, googleSignInAvailable: true, accounts: { "paul": true, "paul-hotmail": false } }) + "\n");
+      return ok(JSON.stringify({ gemini: true, googleSignInAvailable: true, accounts: { "alex-outlook": true, "alex-gmail": true, "alex-company": false } }) + "\n");
     case "list-runs":
       return ok(
         JSON.stringify([
@@ -508,18 +524,18 @@ async function previewEngine(engineArguments: string[], streamIdentifier?: strin
       await delay(600);
       previewEmit(streamIdentifier, "To sign in, use a web browser to open the page https://microsoft.com/devicelogin and enter the code F7KQ2MXRP to authenticate.");
       await delay(900);
-      return ok(JSON.stringify({ ok: true, address: "you@outlook.com at outlook.office365.com", folderCount: 23 }) + "\n");
+      return ok(JSON.stringify({ ok: true, address: "alex@outlook.example at outlook.office365.com", folderCount: 23 }) + "\n");
     case undefined:
     case "clean": {
       const lines = [
-        "Connected to \"paul\" (paul@outlook.com at outlook.office365.com)",
-        "Connected to \"paul-hotmail\" (paul@hotmail.com at outlook.office365.com)",
-        "Scanned 18234 messages in \"paul\"",
-        "Scanned 6120 messages in \"paul-hotmail\"",
-        "Moved  paul-hotmail | Inbox | 2026-11-02T14:11:09Z | news@shop.example | Your weekly deals | duplicate",
-        "Moved  paul | Inbox | 2026-10-21T09:30:00Z | account-security@microsoft.com | Your security code | old verification code",
+        "Connected to \"alex-outlook\" (alex@outlook.example at outlook.office365.com)",
+        "Connected to \"alex-company\" (alex@company.example at outlook.office365.com)",
+        "Scanned 18234 messages in \"alex-outlook\"",
+        "Scanned 6120 messages in \"alex-company\"",
+        "Moved  alex-company | Inbox | 2026-11-02T14:11:09Z | news@shop.example | Your weekly deals | duplicate",
+        "Moved  alex-outlook | Inbox | 2026-10-21T09:30:00Z | account-security@microsoft.com | Your security code | old verification code",
         "",
-        "Moved 2 messages to \"Duplicates\" in \"paul\".",
+        "Moved 2 messages to \"Duplicates\" in \"alex-outlook\".",
         "Run identifier: 2026-12-10T20:30:00Z (undo with: email-cleaner restore --run 2026-12-10T20:30:00Z)",
       ];
       for (const line of lines) {
@@ -529,32 +545,32 @@ async function previewEngine(engineArguments: string[], streamIdentifier?: strin
       return ok(lines.join("\n"));
     }
     case "preview": {
-      for (const line of ['Connected to "paul" (paul.j.carrick@gmail.com at imap.gmail.com)', 'Scanned 18234 messages in "paul"']) {
+      for (const line of ['Connected to "alex-gmail" (alex@gmail.example at imap.gmail.com)', 'Scanned 18234 messages in "alex-gmail"']) {
         await delay(300);
         previewEmit(streamIdentifier, line);
       }
       const preview: PreviewResult = {
         duplicateGroups: [
           {
-            accounts: ["paul.j.carrick@gmail.com", "paul@freestudy.bible"],
-            bodyLines: ["Hi Paul,", "This is Paul. End of test."],
+            accounts: ["alex@gmail.example", "alex@company.example"],
+            bodyLines: ["Hi Alex,", "See you Saturday!"],
             copies: [
-              { account: "paul", accountAddress: "paul.j.carrick@gmail.com", sender: "paul@example.com", subject: "Test #1", folder: "INBOX", received: "2026-12-10T14:02:00Z", kept: true },
-              { account: "study", accountAddress: "paul@freestudy.bible", sender: "paulandvirginiacarrick@gmail.com", subject: "Test #2", folder: "INBOX", received: "2026-12-10T14:03:00Z", kept: false },
+              { account: "alex-gmail", accountAddress: "alex@gmail.example", sender: "jordan@mail.example", subject: "Test #1", folder: "INBOX", received: "2026-12-10T14:02:00Z", kept: true },
+              { account: "alex-company", accountAddress: "alex@company.example", sender: "alex@company.example", subject: "Test #2", folder: "INBOX", received: "2026-12-10T14:03:00Z", kept: false },
             ],
           },
           {
-            accounts: ["paul.j.carrick@gmail.com"],
+            accounts: ["alex@gmail.example"],
             bodyLines: ["Your order has shipped!", "Track your package: Order 1123-4471", "Arriving Thursday, December 12"],
             copies: [
-              { account: "paul", accountAddress: "paul.j.carrick@gmail.com", sender: "orders@shop.example", subject: "Your order has shipped", folder: "INBOX", received: "2026-12-08T09:10:00Z", kept: true },
-              { account: "paul", accountAddress: "paul.j.carrick@gmail.com", sender: "orders@shop.example", subject: "Your order has shipped", folder: "Receipts", received: "2026-12-08T09:10:00Z", kept: false },
+              { account: "alex-gmail", accountAddress: "alex@gmail.example", sender: "orders@shop.example", subject: "Your order has shipped", folder: "INBOX", received: "2026-12-08T09:10:00Z", kept: true },
+              { account: "alex-gmail", accountAddress: "alex@gmail.example", sender: "orders@shop.example", subject: "Your order has shipped", folder: "Receipts", received: "2026-12-08T09:10:00Z", kept: false },
             ],
           },
         ],
         duplicateCount: 2,
         verificationCodes: [
-          { account: "paul", accountAddress: "paul.j.carrick@gmail.com", sender: "no-reply@accounts.example", subject: "Your verification code is 482913", folder: "INBOX", received: "2026-11-02T08:00:00Z", kept: false },
+          { account: "alex-gmail", accountAddress: "alex@gmail.example", sender: "no-reply@accounts.example", subject: "Your verification code is 482913", folder: "INBOX", received: "2026-11-02T08:00:00Z", kept: false },
         ],
         moveCount: 3,
       };
@@ -562,11 +578,11 @@ async function previewEngine(engineArguments: string[], streamIdentifier?: strin
     }
     case "test-rule":
       await delay(800);
-      previewEmit(streamIdentifier, "Checking paul.j.carrick@gmail.com…");
+      previewEmit(streamIdentifier, "Checking alex@gmail.example…");
       await delay(800);
       return ok(JSON.stringify({ weeks: 4, scanned: 1284, matched: 37, examples: [
-        { account: "paul.j.carrick@gmail.com", folder: "INBOX", sender: "news@shop.example", subject: "Your weekly deals", received: "2026-12-08T09:00:00Z" },
-        { account: "paul.j.carrick@gmail.com", folder: "Offers", sender: "news@shop.example", subject: "Last chance: 30% off", received: "2026-12-01T09:00:00Z" },
+        { account: "alex@gmail.example", folder: "INBOX", sender: "news@shop.example", subject: "Your weekly deals", received: "2026-12-08T09:00:00Z" },
+        { account: "alex@gmail.example", folder: "Offers", sender: "news@shop.example", subject: "Last chance: 30% off", received: "2026-12-01T09:00:00Z" },
       ] }) + "\n");
     case "list-folders":
       await delay(500);
@@ -580,7 +596,7 @@ async function previewEngine(engineArguments: string[], streamIdentifier?: strin
         subject: index % 9 === 8 ? `Your verification code is ${300000 + index}` : `Weekly deals #${index + 1}`,
         sender: index % 9 === 8 ? "no-reply@accounts.example" : "news@shop.example",
         received: "2026-11-20T14:03:00Z",
-        sourceAccount: index % 2 ? "paul@freestudy.bible" : "paul.j.carrick@gmail.com",
+        sourceAccount: index % 2 ? "alex@company.example" : "alex@gmail.example",
         sourceFolder: index % 3 ? "INBOX" : "Offers",
       }));
       return ok(JSON.stringify(moved) + "\n");
