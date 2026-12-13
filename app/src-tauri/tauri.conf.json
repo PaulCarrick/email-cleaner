@@ -33,6 +33,10 @@
       "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
       "nsis": { "installMode": "currentUser", "displayLanguageSelector": false },
       "wix": { "language": "en-US" }
+    },
+    "linux": {
+      "deb": { "depends": ["libcurl4", "libssl3"] },
+      "rpm": { "depends": ["libcurl", "openssl-libs"] }
     }
   }
 }

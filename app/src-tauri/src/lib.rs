@@ -1,6 +1,6 @@
 //! Thin shell around the C++ engine: reads and writes the settings file and runs the
 //! `email-cleaner` program, streaming its output to the window. All mail and secrets work
-//! happens in the engine. Runs on macOS and Windows.
+//! happens in the engine. Runs on macOS, Linux and Windows.
 
 use std::io::{BufRead, BufReader, Read, Write};
 #[cfg(unix)]
@@ -41,7 +41,7 @@ struct EngineLine {
 }
 
 /// Email Cleaner's own folder, which the engine uses too: ~/.config/email-cleaner on macOS and
-/// %APPDATA%\Email Cleaner on Windows.
+/// Linux, and %APPDATA%\Email Cleaner on Windows.
 #[cfg(not(windows))]
 fn data_directory() -> Result<PathBuf, String> {
     std::env::var_os("HOME")
