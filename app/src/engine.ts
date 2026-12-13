@@ -352,7 +352,7 @@ export function findDeviceSignIn(line: string): BrowserSignIn | null {
 // ----- Browser preview stand-in -----
 
 // A pretend background run: a few results arrive every second, window by window.
-const previewJob = { mode: "preview" as "preview" | "clean", startedAt: 0, paused: false, moved: false, ignored: new Set<number>() };
+const previewJob = { mode: "preview" as "preview" | "clean", period: "all" as RunPeriod, startedAt: 0, paused: false, moved: false, ignored: new Set<number>() };
 
 function previewEntries(count: number): ResultEntry[] {
   const entries: ResultEntry[] = [];
@@ -411,6 +411,7 @@ function previewService(request: Record<string, unknown>): ServiceResponse {
         return { ok: true };
       }
       previewJob.mode = request.mode as "preview" | "clean";
+      previewJob.period = (request.period as RunPeriod) ?? "all";
       previewJob.startedAt = Date.now();
       previewJob.paused = false;
       previewJob.moved = false;
@@ -420,6 +421,7 @@ function previewService(request: Record<string, unknown>): ServiceResponse {
       return { ok: true };
     case "move":
       previewJob.moved = true;
+      previewJob.mode = "clean";
       return { ok: true };
     case "startOver":
       return { ok: true };
@@ -442,6 +444,7 @@ function previewService(request: Record<string, unknown>): ServiceResponse {
           state: previewJob.paused ? "paused" : finished ? "finished" : "running",
           mode: previewJob.mode,
           batchWindow: "week",
+          period: previewJob.period,
           resultsPerPage: 20,
           currentWindow: finished ? null : "23-Nov-2026 to 29-Nov-2026",
           windowsScanned,

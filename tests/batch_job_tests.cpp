@@ -92,6 +92,8 @@ TEST(BatchJobTests, PreviewMovesNothingUntilAsked) {
   job.moveFound();
   EXPECT_EQ(job.status()["movedCount"], 3);
   EXPECT_EQ(job.status()["waitingToMove"], 0);
+  EXPECT_EQ(job.status()["mode"], "clean");  // Shown as cleaned; a later Clean scans again.
+  EXPECT_FALSE(job.canCleanFromPreview("all"));
   EXPECT_EQ(fixture.master->countIn("Cleanup"), 3u);
 }
 

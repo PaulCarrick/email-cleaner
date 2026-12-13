@@ -430,6 +430,11 @@ void BatchJob::moveFound() {
       connect();
     }
     moveFoundLocked();
+    {
+      // The preview's results are used up: the run now counts as a clean, and a later Clean scans again.
+      std::lock_guard lock(mutex);
+      mode = BatchMode::Clean;
+    }
     setState("finished");
   } catch (const std::exception& moveError) {
     std::lock_guard lock(mutex);

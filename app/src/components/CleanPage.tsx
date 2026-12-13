@@ -62,7 +62,7 @@ export function CleanPage(props: { settings: Settings; hasUnsavedChanges: boolea
   const [runs, setRuns] = useState<RunSummary[]>([]);
   const [undoing, setUndoing] = useState<string | null>(null);
   const [undoMessage, setUndoMessage] = useState<string | null>(null);
-  const [showLog, setShowLog] = useState(true);
+  const [showLog, setShowLog] = useState(false);
   // Which mail a run covers, remembered between visits.
   const [period, setPeriod] = useState<RunPeriod>(() => (localStorage.getItem("email-cleaner-period") as RunPeriod) || "all");
   const choosePeriod = (value: RunPeriod) => {
@@ -149,6 +149,15 @@ export function CleanPage(props: { settings: Settings; hasUnsavedChanges: boolea
   const master = settings.accounts.find((account) => account.name === settings.masterAccount);
   const stateLabel = describeState(status);
   const windowName = status.batchWindow ?? settings.batchWindow;
+  // A run limited to today checks one day, whatever the batch size.
+  const checkedUnit = status.period === "day" ? "day" : windowName;
+  const checkedCount = status.windowsScanned ?? 0;
+  // Once a clean, or the Move after a preview, has finished, the page shows that it's done
+  // instead of the results.
+  const cleaned =
+    status.state === "finished" &&
+    (status.mode === "clean" || ((status.movedCount ?? 0) > 0 && (status.waitingToMove ?? 0) === 0));
+  const movedCount = status.movedCount ?? 0;
 
   return (
     <div className="page">
@@ -216,7 +225,36 @@ export function CleanPage(props: { settings: Settings; hasUnsavedChanges: boolea
       {signIn && !connectedAfterSignIn && <SignInCard signIn={signIn} waitingText="The run continues once you have signed in." />}
       {requestError && <div className="notice danger">{requestError}</div>}
 
-      {status.state !== "idle" && (
+      {cleaned && (
+        <section className="card run-card">
+          <div className="run-header">
+            <h2 className="card-title">
+              Cleaned <StatusPill tone="success">Finished</StatusPill>
+            </h2>
+          </div>
+          <p className="card-description">
+            {movedCount === 0
+              ? "Nothing needed cleaning."
+              : `${movedCount} ${movedCount === 1 ? "email was" : "emails were"} cleaned.`}{" "}
+            {status.period && status.period !== "all"
+              ? `Checked ${status.period === "day" ? "today's mail" : status.period === "week" ? "mail from the last 7 days" : "mail from the last month"}.`
+              : "Checked all your mail."}{" "}
+            {movedCount > 0 && "You can undo it under History."}
+          </p>
+          {(status.skippedCount ?? 0) > 0 && (
+            <div className="notice">
+              {status.skippedCount} {status.skippedCount === 1 ? "email was" : "emails were"} left alone because {status.skippedCount === 1 ? "it" : "they"}, or the copy that stays, changed on the server since the preview.
+            </div>
+          )}
+          {(status.failedCount ?? 0) > 0 && (
+            <div className="notice danger">
+              {status.failedCount} {status.failedCount === 1 ? "email" : "emails"} could not be moved. Their {windowName}s will be checked again next time.
+            </div>
+          )}
+        </section>
+      )}
+
+      {status.state !== "idle" && !cleaned && (
         <section className="card run-card">
           <div className="run-header">
             <h2 className="card-title">
@@ -230,8 +268,11 @@ export function CleanPage(props: { settings: Settings; hasUnsavedChanges: boolea
           </div>
           <div className="run-stats">
             <div>
-              <span className="run-number">{status.windowsScanned ?? 0}</span>
-              <span className="muted">{windowName}s checked</span>
+              <span className="run-number">{checkedCount}</span>
+              <span className="muted">
+                {checkedUnit}
+                {checkedCount === 1 ? "" : "s"} checked
+              </span>
             </div>
             <div>
               <span className="run-number">{status.windowsSkipped ?? 0}</span>
@@ -292,14 +333,16 @@ export function CleanPage(props: { settings: Settings; hasUnsavedChanges: boolea
         </section>
       )}
 
-      <BatchResults
-        entries={entries}
-        total={total}
-        page={page}
-        pageSize={pageSize}
-        onPageChange={setPage}
-        onIgnoreChange={(index, ignored) => act(() => setMatchIgnored(index, ignored))}
-      />
+      {!cleaned && (
+        <BatchResults
+          entries={entries}
+          total={total}
+          page={page}
+          pageSize={pageSize}
+          onPageChange={setPage}
+          onIgnoreChange={(index, ignored) => act(() => setMatchIgnored(index, ignored))}
+        />
+      )}
 
       <section className="card">
         <div className="run-header">
