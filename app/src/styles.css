@@ -113,6 +113,9 @@ code { font-family: var(--mono); }
 }
 .navigation-item:hover { background: var(--surface-sunken); color: var(--text-h); }
 .navigation-item.active { background: var(--accent-bg); color: var(--accent); }
+.navigation-chevron { margin-left: auto; display: flex; opacity: 0.7; transition: transform 150ms; }
+.navigation-chevron.expanded { transform: rotate(90deg); }
+.navigation-group { margin-top: 2px; padding-left: 18px; }
 
 .sidebar-footer { margin-top: auto; padding: 8px; font-size: 12px; display: grid; gap: 2px; }
 .sidebar-footer code { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
